@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>网页服务 · Wnginx</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 4v6h-6M3 20v-6h6M4.3 8.5A8.5 8.5 0 0 1 19 7l2 3M3 14l2 3a8.5 8.5 0 0 0 14.7-1.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1"/></symbol>
+    <symbol id="i-start" viewBox="0 0 24 24"><path d="M6 4v16l14-8Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 15 12-12 5 5-12 12-6 1ZM13 6l5 5M14 20h7"/></symbol>
+    <symbol id="i-logs" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M13 4h7v7M20 4 10 14M9 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-proxy" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></symbol>
+    <symbol id="i-process" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3M12 15h5"/></symbol>
+    <symbol id="i-summit" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><path d="M13 2 3 14h8l-1 8 11-13h-9l1-7Z"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 19V6m0 13h17M9 15v-5m5 5V4m5 11V8"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m6.5 9 3 3-3 3m6.5 0h4"/></symbol>
+    <symbol id="i-forest" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></symbol>
+    <symbol id="i-dunes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 1 1 12 0c0 4 2 5 2 7H4c0-2 2-3 2-7Zm4 10a2.7 2.7 0 0 0 4 0M12 2v2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-5-2 2-2a5 5 0 1 1 7 7l-2 2M8 10l-2 2a5 5 0 1 0 7 7l2-2"/></symbol>
+    <symbol id="i-bullets" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></symbol>
+    <symbol id="i-numbers" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M3 4l1-1v6m-1 0h3M2.5 15a2 2 0 0 1 4 0c0 2-4 3-4 5h4"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="wrap flex">
+      <div class="brand">
+        <svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#11695c"/><path d="m7 11 5.5 15L18 12l5.5 14L29 11" stroke="#fff" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" fill="none"/><circle cx="29" cy="11" r="2.1" fill="#a6f5c5"/></svg>
+        Wnginx
+      </div>
+      <span class="system">本机控制台</span>
+      <div class="grow"></div>
+      <button id="open-notice" title="管理应用中心通知" aria-label="管理应用中心通知" disabled><svg class="icon"><use href="#i-bell"/></svg><span>通知管理</span></button>
+      <a id="dashboard" class="flex" target="_blank" rel="noopener noreferrer" hidden>应用中心<svg class="icon"><use href="#i-open"/></svg></a>
+      <span id="connection" role="status">连接中</span>
+      <button class="icon-btn" id="refresh" title="刷新服务状态" aria-label="刷新服务状态"><svg class="icon"><use href="#i-refresh"/></svg></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading flex">
+      <div>
+        <h1>网页服务</h1>
+        <div class="listener flex">访问入口 <code id="listen">—</code>
+          <button id="copy-listen" class="icon-btn small" title="复制访问入口" aria-label="复制访问入口" disabled><svg class="icon"><use href="#i-copy"/></svg></button>
+          <span id="all-addresses" title="局域网用户可通过本机的局域网 IP 和网关端口访问，实际连通性由防火墙决定。" hidden>监听全部 IPv4 地址</span>
+        </div>
+      </div>
+      <div class="actions flex">
+        <button id="mount" disabled><svg class="icon"><use href="#i-folder"/></svg>挂载目录</button>
+        <button class="primary" id="create" disabled><svg class="icon"><use href="#i-add"/></svg>新建服务</button>
+      </div>
+    </div>
+    <div class="alert" id="error" role="alert" hidden></div>
+    <div class="alert" id="operation-error" role="alert" hidden></div>
+    <section class="panel" aria-label="服务列表">
+      <div class="toolbar flex">
+        <div id="filters" class="flex" role="group" aria-label="按状态筛选">
+          <button data-filter="all" aria-pressed="true">全部<span>0</span></button>
+          <button data-filter="up" aria-pressed="false">运行中<span>0</span></button>
+          <button data-filter="down" aria-pressed="false">已停止<span>0</span></button>
+        </div>
+        <label class="search">
+          <svg class="icon"><use href="#i-search"/></svg>
+          <input type="search" id="search" placeholder="搜索名称、标签、描述、路径或端口" aria-label="搜索名称、标签、描述、路径或端口">
+        </label>
+      </div>
+      <div id="loading" class="empty">正在读取服务…</div>
+      <div id="onboarding" class="empty" hidden>
+        <svg class="diagram" viewBox="0 0 340 108" aria-hidden="true">
+          <defs><pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="1" fill="#c8dcd6"/></pattern></defs>
+          <rect width="340" height="108" rx="20" fill="url(#dots)"/>
+          <path d="M113 54h44q10 0 10-10V34q0-10 10-10h48M167 42v32q0 10 10 10h48" stroke="#62ae9c" stroke-width="1.5" fill="none"/>
+          <g stroke="#acd2c8" fill="#f4fcf9"><rect x="15" y="33" width="106" height="42" rx="9"/><rect x="211" y="6" width="112" height="36" rx="8"/><rect x="211" y="66" width="112" height="36" rx="8"/></g>
+          <g fill="none" stroke="#1a7d69" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="36" cy="54" r="9"/><ellipse cx="36" cy="54" rx="4" ry="9"/><path d="M27 54h18"/>
+            <path d="m226 20 4 4-4 4m7 0h5m-14 50h5l2 2h8v10h-15zM224 83h15"/>
+          </g>
+          <g fill="#166252" font-size="13" font-family="Consolas, monospace"><text x="55" y="59" id="diagram-port"></text><text x="248" y="29">/api</text><text x="248" y="89">/docs</text></g>
+          <g fill="#288b77" stroke="#fff" stroke-width="2"><circle cx="121" cy="54" r="4"/><circle cx="211" cy="24" r="4"/><circle cx="211" cy="84" r="4"/></g>
+        </svg>
+        <h2>添加第一个服务</h2>
+        <p>从同一入口访问多个网站。<br>你可以启动本机程序、代理已有端口或挂载静态目录。</p>
+      </div>
+      <div id="no-match" class="empty" hidden>
+        <h2>没有匹配的服务</h2><button id="reset">清除筛选</button>
+      </div>
+      <table id="services" hidden>
+        <thead><tr><th>服务名称</th><th>状态</th><th>访问路径</th><th>目标</th><th title="累计点击和访问次数，以及从今天起往前七个自然日的访问次数">访问统计</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <section class="task flex" aria-labelledby="task-label">
+      <div>
+        <h2 id="task-label">登录 Windows 时启动 Wnginx</h2>
+        <p>为当前用户创建计划任务，登录后恢复已勾选“自动启动”的服务。</p>
+      </div>
+      <button id="task" role="switch" aria-labelledby="task-label" aria-checked="false" disabled></button>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>{{product}}</span>
+    <span>Powered by <a href="mailto:{{supportEmail}}" title="联系技术支持">{{supportEmail}}</a></span>
+  </footer>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="config" autocomplete="off">
+      <div class="modal-title flex"><h2 id="editor-title">新建服务</h2>
+        <button class="icon-btn" type="button" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="tabs flex" role="group" aria-label="配置类别">
+        <button type="button" aria-controls="routing" aria-pressed="true">服务与路由</button>
+        <button type="button" aria-controls="launch" id="launch-tab" aria-pressed="false">启动参数与环境</button>
+        <button type="button" aria-controls="card" aria-pressed="false">应用卡片</button>
+      </div>
+      <div class="editor-content">
+      <section class="modal-body" id="routing">
+        <div class="grid">
+          <label>服务名称<input id="name" required maxlength="100" autofocus placeholder="例如：客户门户"></label>
+          <label>服务类型<select id="kind">
+            <option value="node">Node.js</option><option value="bun">Bun</option>
+            <option value="python">Python</option><option value="exe">本机程序 (.exe)</option>
+            <option value="proxy">接入已有端口</option><option value="static">静态目录</option>
+          </select></label>
+        </div>
+        <label id="entry-label"><span id="entry-title">入口脚本</span><input class="mono" id="entry" required spellcheck="false"></label>
+        <div class="grid">
+          <label>访问路径<input class="mono" id="prefix" required maxlength="256" placeholder="/node1" spellcheck="false" aria-describedby="path-help"></label>
+          <label id="port-label">本机后端端口<input class="mono" id="port" type="number" min="1" max="65535" required placeholder="8888"></label>
+        </div>
+        <p id="path-help">例如 /node1 或 /team/app。优先匹配最长的完整路径段，区分大小写。</p>
+        <label id="route-label">访问方式<select id="route-mode">
+          <option value="path">路径代理 · 保留网关端口</option>
+          <option value="redirect">端口跳转 · 直接访问后端（307）</option>
+        </select></label>
+        <label class="check" id="strip-label"><input type="checkbox" id="strip">转发时移除路径前缀</label>
+        <label class="check" id="slash-label"><input type="checkbox" id="slash">入口自动补尾斜杠（308 跳转，纯 API 可关闭）</label>
+        <label class="check" id="rewrite-label"><input type="checkbox" id="rewrite">修正重定向（根路径及指向后端的本机地址）</label>
+        <label class="check" id="spa-label"><input type="checkbox" id="spa">启用单页应用回退（index.html）</label>
+        <div class="preview"><code id="example"></code><p id="base-note"></p></div>
+        <label class="check"><input type="checkbox" id="autostart">随 Wnginx 自动启动</label>
+      </section>
+      <section class="modal-body" id="launch" hidden>
+        <label>工作目录<input class="mono" id="cwd" spellcheck="false" placeholder="默认使用入口文件所在目录，例如 D:\sites\portal"></label>
+        <label>启动参数（每行一个参数）<textarea id="args" rows="3" class="mono" spellcheck="false" placeholder="--port&#10;8888"></textarea></label>
+        <p class="hint">参数追加在入口文件之后。包含空格的参数也只占一行，无需添加引号。</p>
+        <label>环境变量（每行一个 KEY=value）<textarea id="env" rows="3" class="mono" spellcheck="false" placeholder="LOG_LEVEL=info&#10;NODE_ENV=production"></textarea></label>
+        <div class="preview">
+          <strong>默认环境变量</strong>
+          <code id="default-env"></code>
+          <p>上方填写的同名变量会覆盖默认值。请确保程序实际监听配置的端口。环境变量以明文保存在本机配置文件中。</p>
+        </div>
+      </section>
+      <section class="modal-body" id="card" hidden>
+        <div class="card-grid">
+          <div class="card-fields">
+            <label>卡片标题<input id="card-title" maxlength="100" placeholder="默认使用服务名称"></label>
+            <label>应用说明<textarea id="card-description" maxlength="240" rows="3" placeholder="在应用中心显示的简短介绍"></textarea></label>
+          </div>
+          <div class="sample" aria-label="应用卡片预览">
+            <img id="sample-art" alt="">
+            <div class="sample-body">
+              <span id="sample-icon"></span>
+              <strong class="truncate" id="sample-title"></strong>
+              <p id="sample-description"></p>
+            </div>
+            <div class="service-tags" id="sample-tags" hidden></div>
+          </div>
+        </div>
+        <div class="tag-field">
+          <div class="flex">
+            <label class="grow" for="tag-input">应用标签</label>
+            <span id="tag-count" aria-live="polite">0 / 24</span>
+          </div>
+          <div class="tag-box">
+            <div id="tag-chips"></div>
+            <input id="tag-input" aria-describedby="tag-help tag-error" placeholder="输入标签后按回车或逗号" enterkeyhint="done" spellcheck="false">
+            <button id="tag-add" type="button">添加</button>
+          </div>
+          <div id="tag-error" role="alert" hidden></div>
+          <div id="tag-suggestions" role="group" aria-label="已有标签" hidden></div>
+          <p id="tag-help">标签在应用中心公开显示。每个标签最多 32 个字符，可用逗号或换行批量粘贴。</p>
+        </div>
+        <div class="asset-row">
+          <label for="icon-text">应用图标</label>
+          <div class="flex">
+            <input id="icon-text" maxlength="16" placeholder="表情、简短文字，或使用默认图标">
+            <button id="icon-choose" type="button">上传图标</button>
+            <button id="icon-reset" type="button" aria-label="重置应用图标">重置</button>
+          </div>
+          <input hidden id="icon-file" type="file" accept="image/png,image/jpeg,image/webp">
+        </div>
+        <div class="asset-row">
+          <div class="flex">
+            <span class="grow" id="art-label">卡片插图</span>
+            <button id="art-choose" type="button">上传插图</button>
+            <button id="art-reset" type="button" aria-label="随机换一张插图">随机换一张</button>
+          </div>
+          <input hidden id="art-file" type="file" accept="image/png,image/jpeg,image/webp">
+          <div id="presets" role="group" aria-labelledby="art-label"></div>
+        </div>
+        <p>未选择插图时随机分配，保存后固定使用。支持上传 PNG、JPEG、WebP，插图居中裁切为 3:1。卡片内容在应用中心公开显示。</p>
+        <p id="upload-status" role="status" hidden></p>
+      </section>
+      <p class="alert" id="form-error" role="alert" hidden></p>
+      </div>
+      <div class="modal-foot flex">
+        <p class="grow" id="restart-note" hidden>更改启动配置会重启进程，单独修改卡片不会重启。</p>
+        <button type="button" data-close>取消</button><button type="submit" class="primary" id="save">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="notice-editor" aria-labelledby="notice-heading">
+    <div class="modal-title flex">
+      <h2 id="notice-heading">应用中心通知</h2>
+      <span id="notice-state" hidden></span>
+      <div class="grow"></div>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div id="notice-loading" class="empty" role="status">正在读取通知…</div>
+    <div id="notice-content" class="modal-body" hidden>
+      <label>通知标题<input id="notice-title" maxlength="80" placeholder="通知" autocomplete="off"></label>
+      <div>
+        <div class="flex notice-heading">
+          <span id="notice-label" class="grow">通知正文</span>
+          <button type="button" id="notice-preview-toggle" aria-pressed="false">预览</button>
+        </div>
+        <div class="write-box" id="write-box">
+          <div id="format" role="group" aria-label="文本格式">
+            <button data-command="bold" title="加粗 (Ctrl+B)" aria-label="加粗"><b>B</b></button>
+            <button data-command="italic" title="斜体 (Ctrl+I)" aria-label="斜体"><i>I</i></button>
+            <button data-command="underline" title="下划线 (Ctrl+U)" aria-label="下划线"><u>U</u></button>
+            <button data-command="strikeThrough" title="删除线" aria-label="删除线"><s>S</s></button>
+            <span></span>
+            <button data-command="insertUnorderedList" title="项目符号列表" aria-label="项目符号列表"><svg class="icon"><use href="#i-bullets"/></svg></button>
+            <button data-command="insertOrderedList" title="编号列表" aria-label="编号列表"><svg class="icon"><use href="#i-numbers"/></svg></button>
+            <span></span>
+            <button id="insert-link" title="插入或编辑链接 (Ctrl+K)" aria-label="插入或编辑链接"><svg class="icon"><use href="#i-link"/></svg></button>
+            <button data-command="removeFormat" title="清除文本格式" aria-label="清除文本格式">Tₓ</button>
+          </div>
+          <div class="flex" id="link-row" hidden>
+            <input id="link-url" type="url" aria-label="链接地址" placeholder="https://example.com" spellcheck="false" autocomplete="off">
+            <button id="apply-link" class="primary">应用</button>
+            <button id="remove-link">取消链接</button>
+            <button class="icon-btn" id="cancel-link" aria-label="取消编辑链接"><svg class="icon"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="rich" id="notice-body" role="textbox" aria-labelledby="notice-label" aria-multiline="true" contenteditable="true" data-placeholder="在这里输入要公开显示的通知…"></div>
+        </div>
+        <article id="notice-preview" hidden>
+          <h2 id="preview-heading"></h2><div id="preview-body" class="rich"></div>
+        </article>
+        <div class="notice-hint flex">
+          <span>粘贴时仅保留文字。链接需使用完整的 HTTP 或 HTTPS 地址。</span>
+          <span id="notice-size" title="包含格式标记的字符数"></span>
+        </div>
+      </div>
+    </div>
+    <p id="notice-error" role="alert" class="alert" hidden></p>
+    <div class="modal-foot flex" id="notice-footer" hidden>
+      <button data-close>取消</button><div class="grow"></div>
+      <button id="draft">保存草稿</button><button id="publish" class="primary">发布通知</button>
+    </div>
+    <button id="notice-retry" hidden>重新读取</button>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <div class="modal-title"><h2 id="confirm-title"></h2></div>
+    <div class="modal-body"><p id="confirm-text"></p><p class="alert" id="confirm-error" role="alert" hidden></p></div>
+    <div class="modal-foot flex"><button data-close autofocus>取消</button><button id="accept">确定</button></div>
+  </dialog>
+  <dialog id="log-view" aria-labelledby="log-title">
+    <div class="modal-title flex"><h2 id="log-title">服务日志</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <pre id="output" tabindex="0"></pre>
+    <div class="modal-foot flex">
+      <label class="check"><input type="checkbox" id="follow" checked>自动刷新</label>
+      <div class="grow"></div><button id="log-refresh">刷新</button><button data-close>关闭</button>
+    </div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

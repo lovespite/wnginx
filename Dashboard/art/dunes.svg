@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#ec725b"/>
+      <stop offset=".41" stop-color="#ffae5a"/>
+      <stop offset=".78" stop-color="#ffdc82"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#ffed99"/>
+      <stop offset="1" stop-color="#ffcf68" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sand" x1=".34" y1=".1" x2=".45" y2="1">
+      <stop stop-color="#ffe88c"/>
+      <stop offset=".68" stop-color="#ffb345"/>
+      <stop offset="1" stop-color="#e57631"/>
+    </linearGradient>
+    <linearGradient id="shadow" x1=".9" y1=".1" x2=".2" y2=".9">
+      <stop stop-color="#ef8035"/>
+      <stop offset="1" stop-color="#a13032"/>
+    </linearGradient>
+    <linearGradient id="red" x1=".9" y1="0" x2=".2" y2=".86">
+      <stop stop-color="#d35833"/>
+      <stop offset="1" stop-color="#842638"/>
+    </linearGradient>
+    <path id="cactus" d="M-4 3V-27Q-20-27-20-40V-57A3.6 3.6 0 0 1-13-57V-41Q-13-35-4-35V-78A4.5 4.5 0 0 1 5-78V-47Q14-47 14-55V-65A3.6 3.6 0 0 1 21-65V-55Q21-40 5-40V3Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H600V200H0Z"/>
+  <ellipse cx="384" cy="90" rx="193" ry="157" fill="url(#glow)"/>
+  <g stroke="#ffe29a" fill="none">
+    <circle cx="384" cy="90" r="64" opacity=".8"/>
+    <circle cx="384" cy="90" r="77" opacity=".43"/>
+  </g>
+  <circle cx="384" cy="90" r="55" fill="#fff4b5"/>
+  <g fill="#ffe0a0" opacity=".8">
+    <path d="M0 58H172L142 55H124L118 51H84L70 54H37L32 52H0ZM202 66H303L276 63H253L247 61H219Z"/>
+    <path d="M409 71H562L539 66H491L476 62H451L439 67H424ZM498 38H600V30H580L566 34H530Z"/>
+  </g>
+  <path d="M111 30Q119 29 124 35Q129 27 137 27M144 24Q149 23 152 27Q154 22 160 22M83 39Q87 38 91 42Q93 39 99 37" fill="none" stroke="#a84336" stroke-linecap="round" stroke-width="1.8"/>
+  <path d="M0 109 46 99 64 99 107 115 164 111 198 97 243 105 270 100 299 111 334 107 386 116 434 108 477 96 493 99 524 88 550 93 584 82 600 83V144H0Z" fill="#f7994b"/>
+  <path d="M0 99 58 93 93 104 125 107 141 98 150 96 156 86 160 64 170 64 173 60 215 60 219 66 230 68 234 93 260 106 295 111 335 122 0 134Z" fill="#ce603d"/>
+  <path d="M173 60 215 60 219 66 230 68 234 93 260 106 295 111 267 116 221 97 217 86 211 84 207 71 181 70Z" fill="#f48943"/>
+  <path d="M155 86 160 64 170 64 167 73 165 94 144 103ZM177 68 184 70 182 94 171 99ZM192 76 197 76 199 92 194 92Z" fill="#b24a3e"/>
+  <path d="M226 107 255 100 267 95 272 77 285 77 289 97 306 107 358 118 388 124 237 127ZM420 119 462 107 483 97 495 93 502 79 516 79 519 66 556 66 564 89 600 100V129Z" fill="#dc713c"/>
+  <path d="M0 99C99 87 162 138 249 120S380 102 454 118S544 116 600 96V200H0Z" fill="url(#sand)"/>
+  <path d="M0 99C99 87 162 138 249 120Q113 157 0 122ZM338 107C433 109 472 150 600 96V118Q515 157 445 134T338 107Z" fill="#ef8733"/>
+  <path d="M0 131Q112 114 197 145T385 139Q468 109 538 125L600 151V200H0Z" fill="url(#shadow)"/>
+  <path d="M0 131C89 114 127 127 197 145S314 166 391 135C448 111 507 101 600 126V200H0Z" fill="url(#sand)"/>
+  <path d="M0 131C89 114 127 127 197 145S314 166 391 135C358 147 328 147 281 149C171 153 110 95 0 131Z" fill="#fff1a4"/>
+  <path d="M0 131C89 114 127 127 197 145S314 166 391 135Q324 167 307 175Q141 218 0 167Z" fill="url(#shadow)"/>
+  <g fill="none" stroke="#ffb04a" stroke-linecap="round" opacity=".68">
+    <path d="M43 131Q103 123 170 143T285 163M52 135Q106 130 169 149T265 168M64 140Q116 137 166 154T235 172M116 149Q146 153 187 169"/>
+  </g>
+  <path d="M0 175Q104 121 252 166T465 147C502 132 541 128 600 131V200H0Z" fill="#f29034"/>
+  <path d="M140 200Q232 177 351 166C428 160 467 113 530 121Q489 131 456 161T393 200Z" fill="#ffcc56"/>
+  <path d="M0 166Q102 131 244 170T444 146Q489 114 531 121C481 128 485 159 407 200H0Z" fill="url(#red)"/>
+  <path d="M0 166C113 117 214 165 287 177C362 188 421 160 454 139C414 165 360 196 278 180C183 161 111 131 0 170Z" fill="#ffbd4e"/>
+  <path d="M177 200C261 187 337 211 418 190S508 124 600 119V200Z" fill="#a03531"/>
+  <g fill="#62243a">
+    <path d="M344 200Q395 193 441 171C496 143 543 137 600 137V200Z"/>
+    <use href="#cactus" transform="translate(498 155) scale(.96)"/>
+    <use href="#cactus" transform="translate(538 147) scale(-.55 .55)"/>
+    <use href="#cactus" transform="translate(429 180) scale(.4)"/>
+    <path d="M449 169Q441 154 436 153L450 163 447 148 455 162 464 153 457 167ZM559 144 544 134 559 139 554 123 564 138 567 130 567 140 579 133 573 144Z"/>
+  </g>
+</svg>

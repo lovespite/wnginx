@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sea" x2=".02" y2="1">
+      <stop stop-color="#40cbca"/>
+      <stop offset=".49" stop-color="#0e9bab"/>
+      <stop offset="1" stop-color="#0b587d"/>
+    </linearGradient>
+    <radialGradient id="sun">
+      <stop stop-color="#eaffdb"/>
+      <stop offset=".43" stop-color="#7cebd9" stop-opacity=".69"/>
+      <stop offset="1" stop-color="#56dedb" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="light" x2=".15" y2="1">
+      <stop stop-color="#edffda" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#72f3ed" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".17" y2="1">
+      <stop stop-color="#fff397"/>
+      <stop offset=".5" stop-color="#ffcd45"/>
+      <stop offset="1" stop-color="#ff823e"/>
+    </linearGradient>
+    <g id="fish">
+      <path fill="#ff9935" d="M-29-16Q-8-38 40-42Q20-28 18-9L-7-3ZM-26 21Q7 36 40 34Q24 25 23 12Z"/>
+      <path fill="#ffe067" d="M-24-20Q0-42 41-42Q5-38-6-19ZM25-1C36 2 48-16 64-17Q57 0 64 17Q49 18 29 7Z"/>
+      <path fill="#ff9945" d="M38 1 62-12 56-1 62 12Z"/>
+      <path fill="url(#gold)" d="M-56 5Q-46-1-41-10C-20-38 9-34 37-5L39 7Q4 41-29 22Q-37 18-42 12L-54 10Z"/>
+      <path fill="#fffbe1" d="M-43-7Q-30-26-13-28Q-18-5-4 28Q-27 28-42 12ZM-2-29Q15-26 32-10Q31 2 36 11Q18 26 4 27Q-11-2-2-29Z"/>
+      <path fill="#17385c" d="M-41-10Q-36-17-28-22Q-30-3-23 25Q-34 22-41 13Q-44 2-41-10ZM-17-27Q-4-32 8-26Q-3-4 11 26Q0 30-9 28Q-22 0-17-27ZM29-13 37-5 39 7 33 12Q27 5 29-13Z"/>
+      <path fill="#f6b634" d="M-23 7Q-14 0 3 5Q-8 17-20 12Z"/>
+      <circle cx="-36" cy="1" r="5" fill="#ffefb6"/>
+      <circle cx="-36" cy="1" r="3.3" fill="#122543"/>
+      <circle cx="-37" r="1.2" fill="white"/>
+      <path d="M-55 7H-50" stroke="#9d503c" stroke-linecap="round" stroke-width="1.5"/>
+    </g>
+    <path id="shoal" d="M0 0Q9-8 20-2L28-7 26 0 28 6 20 2Q10 9 0 0Z"/>
+    <g id="bubble" fill="none" stroke="#d7ffef">
+      <circle r="6" stroke-width="1.3"/>
+      <path d="M-3-2Q-2-4 1-4" stroke-linecap="round" stroke-width="1.8"/>
+    </g>
+    <g id="fan" fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path stroke-width="7" d="M0 4Q-2-11-10-21L-32-34-37-51M0 2Q0-20 8-35L4-54 8-65M1-12Q23-19 26-37L36-54"/>
+      <path stroke-width="5" d="M-30-33-48-36-53-44M-35-45-29-60M-14-22-21-39-18-51-25-65M-19-49-12-59M-4-15-4-39-10-48M6-46-4-61-2-73M6-54 17-63 17-73M9-36 21-49 23-57M24-31 40-33 48-46M34-51 31-63M38-34 53-34 58-41M12-19 34-19 43-26"/>
+    </g>
+    <path id="kelp" d="M0 0Q-15-16-28-50Q-6-40 0-17Q1-51-10-81Q11-66 7-29Q16-55 31-60Q19-39 14-18Q29-34 41-29L11 0Z"/>
+  </defs>
+  <path d="M0 0H600V200H0Z" fill="url(#sea)"/>
+  <ellipse cx="298" cy="-4" rx="326" ry="185" fill="url(#sun)"/>
+  <path fill="url(#light)" d="M224 0H254L110 191H12ZM263 0H283L218 189H155ZM302 0H356L437 188H284ZM376 0H393L551 181H470ZM415 0H431L594 144H554Z" opacity=".53"/>
+  <g fill="none" stroke="#e3ffdf" stroke-linecap="round" opacity=".56">
+    <path stroke-width="2" d="M0 13Q57 25 108 8Q144 22 196 13T257 12Q291 24 327 10Q355 17 391 10Q439 2 463 10T536 9T601 11M150 7Q180 11 221 3M367 18Q394 19 418 15M253 18Q265 23 288 22"/>
+    <path d="M0 26Q25 29 66 22M86 17Q107 18 127 14M132 24Q167 27 201 18M300 25Q342 14 373 24M420 21Q446 15 466 21M501 19Q537 20 567 14"/>
+  </g>
+  <g fill="#167e99" opacity=".64">
+    <use href="#shoal" transform="translate(101 76) scale(.53)"/>
+    <use href="#shoal" transform="translate(126 62) scale(.73)"/>
+    <use href="#shoal" transform="translate(134 82) scale(.89)"/>
+    <use href="#shoal" transform="translate(163 71) scale(.8)"/>
+    <use href="#shoal" transform="translate(183 53) scale(.47)"/>
+    <use href="#shoal" transform="translate(172 91) scale(.62)"/>
+    <use href="#shoal" transform="translate(203 77) scale(.55)"/>
+    <use href="#shoal" transform="translate(215 65) scale(.32)"/>
+  </g>
+  <path fill="#167d93" d="M0 91Q40 77 62 103Q137 96 153 124Q210 111 240 141Q326 134 364 152Q435 125 489 135Q522 103 600 91V200H0Z"/>
+  <g fill="#14768c">
+    <use href="#kelp" transform="translate(235 148) scale(.44)"/>
+    <use href="#kelp" transform="translate(462 146) scale(.51)"/>
+    <use href="#kelp" transform="translate(566 130) scale(.8)"/>
+  </g>
+  <path fill="#60ccbe" d="M0 158Q61 137 163 150T333 156Q471 145 600 123V200H0Z"/>
+  <path fill="#38a6ac" d="M0 163Q107 147 230 163Q339 173 440 154Q401 171 287 178Q423 181 600 139V200H0Z"/>
+  <path d="M256 166H274M294 164H320M341 161H360M357 173H394M310 184H355M271 189H307" stroke="#a7ebcc" opacity=".82" stroke-linecap="round" stroke-width="2" fill="none"/>
+  <g fill="#095875">
+    <path d="M0 103Q47 99 79 124Q144 121 164 154Q194 143 223 169Q256 169 285 200H0ZM351 200Q384 180 422 179Q453 150 488 159Q550 118 600 113V200Z"/>
+    <use href="#kelp" transform="translate(87 147) rotate(-11) scale(1.05)"/>
+    <use href="#kelp" transform="translate(484 168) rotate(11) scale(.61)"/>
+    <use href="#kelp" transform="translate(553 158) rotate(-9) scale(1.14)"/>
+  </g>
+  <use href="#fan" stroke="#f4a243" transform="translate(161 182) rotate(-15) scale(.83)"/>
+  <use href="#fan" stroke="#ff7277" transform="translate(527 176) rotate(15) scale(1.03)"/>
+  <use href="#fan" stroke="#ffb559" transform="translate(447 194) rotate(-4) scale(.6)"/>
+  <g fill="#199798">
+    <use href="#kelp" transform="translate(68 179) rotate(-9) scale(1.24)"/>
+    <use href="#kelp" transform="translate(205 187) rotate(5) scale(.62)"/>
+    <use href="#kelp" transform="translate(575 181) rotate(-4) scale(.9)"/>
+  </g>
+  <use href="#fish" transform="translate(439 57) rotate(-4) scale(.53)"/>
+  <use href="#fish" transform="translate(428 122) rotate(7) scale(.43)"/>
+  <use href="#fish" transform="translate(337 95) rotate(-4) scale(1.04)"/>
+  <g opacity=".88">
+    <use href="#bubble" transform="translate(265 90) scale(.66)"/>
+    <use href="#bubble" transform="translate(250 71) scale(1.04)"/>
+    <use href="#bubble" transform="translate(261 52) scale(.56)"/>
+    <use href="#bubble" transform="translate(251 41) scale(.32)"/>
+    <use href="#bubble" transform="translate(482 72) scale(.74)"/>
+    <use href="#bubble" transform="translate(495 51) scale(.51)"/>
+    <use href="#bubble" transform="translate(103 104) scale(.43)"/>
+    <use href="#bubble" transform="translate(92 90) scale(.71)"/>
+  </g>
+  <path fill="#083d59" d="M0 122Q29 117 25 137Q59 127 71 154Q119 139 150 173Q198 170 222 190Q243 184 271 200H0ZM372 200Q411 170 457 181Q491 149 539 156Q575 125 600 133V200Z"/>
+  <g fill="#082f49">
+    <use href="#kelp" transform="translate(24 192) rotate(12) scale(1.34)"/>
+    <use href="#kelp" transform="translate(160 209) rotate(-14) scale(.56)"/>
+    <use href="#kelp" transform="translate(517 204) rotate(2) scale(.76)"/>
+    <path d="M0 162Q99 152 180 200H0ZM429 200Q487 175 534 181Q564 148 600 162V200Z"/>
+  </g>
+</svg>

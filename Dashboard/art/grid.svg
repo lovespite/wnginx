@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2=".95" y2=".5">
+      <stop stop-color="#102858"/>
+      <stop offset=".54" stop-color="#074d7e"/>
+      <stop offset="1" stop-color="#101e56"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#3bbdd6"/>
+      <stop offset="1" stop-color="#168db9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="top" x2="1" y2=".4">
+      <stop stop-color="#72ffea"/>
+      <stop offset="1" stop-color="#35bfde"/>
+    </linearGradient>
+    <linearGradient id="left" x2=".1" y2="1">
+      <stop stop-color="#1ba4d1"/>
+      <stop offset="1" stop-color="#1168b6"/>
+    </linearGradient>
+    <linearGradient id="right" x2=".4" y2="1">
+      <stop stop-color="#1759ac"/>
+      <stop offset="1" stop-color="#151c67"/>
+    </linearGradient>
+    <linearGradient id="violet" x2=".85" y2="1">
+      <stop stop-color="#afbfff"/>
+      <stop offset="1" stop-color="#7371ef"/>
+    </linearGradient>
+    <linearGradient id="core" x2=".9" y2=".6">
+      <stop stop-color="#fff3b6"/>
+      <stop offset="1" stop-color="#ffc063"/>
+    </linearGradient>
+    <pattern id="tiles" width="100" height="50" patternUnits="userSpaceOnUse">
+      <path d="M0 0 100 50M0 50 100 0" stroke="#8edbff" stroke-width=".8" opacity=".29"/>
+    </pattern>
+    <g id="box" stroke-linejoin="round">
+      <path d="M-46 0 0 23V71L-46 48Z" fill="url(#left)"/>
+      <path d="M46 0 0 23V71L46 48Z" fill="url(#right)"/>
+      <path d="M-46 0 0-23 46 0 0 23Z" fill="url(#top)" stroke="#97fff3" stroke-width="1.3"/>
+      <path d="M0 23V70" stroke="#52ebff" stroke-width="1.3"/>
+      <path d="M-46 39 0 62 46 39" stroke="#68d7ff" stroke-width="1" opacity=".67" fill="none"/>
+    </g>
+    <g id="lilac">
+      <path d="M-46 0 0 23V71L-46 48Z" fill="#5252c9"/>
+      <path d="M46 0 0 23V71L46 48Z" fill="#282878"/>
+      <path d="M-46 0 0-23 46 0 0 23Z" fill="url(#violet)" stroke="#c6d5ff"/>
+      <path d="M-46 39 0 62 46 39M0 23V71" stroke="#9481ff" fill="none"/>
+    </g>
+    <g id="led">
+      <path d="M0 0 11 5.5M16 8 20 10" stroke="#fff2a5" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <path d="M0 0H600V200H0Z" fill="url(#sky)"/>
+  <ellipse cx="396" cy="83" rx="253" ry="161" fill="url(#light)"/>
+  <path d="M0 0H600V200H0Z" fill="url(#tiles)"/>
+  <g fill="none" stroke="#76f9f3" stroke-linejoin="round" stroke-width="1.8">
+    <path d="M-10 55 89 104 139 79 227 123 320 76M82 170 149 137 201 163 311 108M437 40 520-2M438 178 535 129 610 166"/>
+    <path opacity=".58" d="M-10 66 89 115 139 90 227 134 320 87M14 191 148 124 201 150 260 120M449 46 535 3 572 22 612 2M438 188 535 140 610 177"/>
+    <path d="M75-6 156 34 206 9 275 43 320 20M108 212 220 156 278 185 321 163M474 105 608 38M535 196 605 161" stroke="#ffc482"/>
+  </g>
+  <g fill="#c2ffea">
+    <circle cx="88" cy="104" r="3.3"/><circle cx="149" cy="137" r="3.3"/>
+    <circle cx="139" cy="79" r="3.3"/><circle cx="535" cy="129" r="3.3"/>
+    <circle cx="535" cy="3" r="3"/><circle cx="572" cy="22" r="3"/>
+  </g>
+  <g fill="#ffd982">
+    <circle cx="206" cy="9" r="3"/><circle cx="320" cy="20" r="3"/>
+    <circle cx="157" cy="34" r="3"/><circle cx="535" cy="196" r="3"/>
+  </g>
+  <path d="M173 144 371 45 522 121 363 201H286Z" fill="#101952" opacity=".65"/>
+  <use href="#lilac" transform="translate(111 45) scale(.4)"/>
+  <use href="#box" transform="translate(558 68) scale(.45)"/>
+  <use href="#box" transform="translate(268 70) scale(.86)"/>
+  <use href="#lilac" x="423" y="62"/>
+  <use href="#box" x="371" y="93"/>
+  <use href="#box" x="371" y="35"/>
+  <use href="#led" x="334" y="56"/>
+  <use href="#led" x="334" y="114"/>
+  <path d="M338 35 371 18 404 35 371 52Z" fill="#0c83b0" stroke="#acf8fb"/>
+  <path d="M344 29 371 15 398 29V36L371 50 344 36Z" fill="#f89455"/>
+  <path d="M344 29 371 15 398 29 371 43Z" fill="url(#core)" stroke="#fff1b4"/>
+  <path d="M344 29 371 43V50L344 36Z" fill="#ffc573"/>
+  <use href="#lilac" x="319" y="105"/>
+  <use href="#box" x="423" y="120"/>
+  <use href="#box" x="475" y="93"/>
+  <use href="#led" x="386" y="141"/>
+  <use href="#led" x="438" y="114"/>
+  <use href="#box" x="371" y="146"/>
+  <use href="#led" x="334" y="167"/>
+  <path d="M347 146 371 134 395 146 371 158Z" fill="none" stroke="#dcfffb" stroke-width="1.5"/>
+  <path d="M356 146 371 139 386 146 371 153Z" fill="#10a0c3"/>
+  <use href="#box" transform="translate(212 111) scale(.48)"/>
+  <use href="#lilac" transform="translate(248 167) scale(.58)"/>
+  <use href="#lilac" transform="translate(542 164) scale(.45)"/>
+  <path d="M170 64 180 59 190 64 180 69ZM287 27 295 23 303 27 295 31ZM473 37 482 32.5 491 37 482 41.5Z" fill="#ffdd95"/>
+</svg>

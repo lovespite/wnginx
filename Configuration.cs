@@ -1,0 +1,171 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+
+namespace Wnginx;
+
+internal sealed record ServiceConfig
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Kind { get; init; } = "static";
+    public string Entry { get; init; } = "";
+    public string WorkingDirectory { get; init; } = "";
+    public string[] Arguments { get; init; } = [];
+    public Dictionary<string, string> Environment { get; init; } = [];
+    public int Port { get; init; }
+    public bool AutoStart { get; init; } = true;
+    public string Prefix { get; init; } = "";
+    public string RouteMode { get; init; } = "path";
+    public string CardTitle { get; init; } = "";
+    public string CardDescription { get; init; } = "";
+    public string[] Tags
+    {
+        get;
+        init
+        {
+            if (value is null) throw new ArgumentException("标签必须是字符串数组。");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var result = new List<string>();
+            foreach (var item in value)
+            {
+                if (item is null || item.Any(char.IsControl))
+                    throw new ArgumentException("标签需要使用文字，不能包含换行或控制字符。");
+                var tag = item.Trim();
+                if (tag.Length == 0 || !names.Add(tag)) continue;
+                if (tag.Length > 32 || result.Count >= 24)
+                    throw new ArgumentException("每个服务最多 24 个标签，每个标签最多 32 个字符。");
+                result.Add(tag);
+            }
+            field = result.ToArray();
+        }
+    } = [];
+    public string CardIcon { get; init; } = "";
+    public string CardIllustration { get; init; } = "";
+    public bool StripPrefix { get; init; } = true;
+    public bool RedirectSlash { get; init; } = true;
+    public bool RewriteLocation { get; init; } = true;
+    public bool Spa { get; init; }
+
+    [JsonIgnore] public bool Managed => Kind is "bun" or "node" or "python" or "exe";
+    [JsonIgnore] public bool Redirect => RouteMode == "redirect";
+    [JsonIgnore] public CardImage? IconImage { get; private set; }
+    [JsonIgnore] public CardImage? IllustrationImage { get; private set; }
+
+    public bool SameLaunchOptions(ServiceConfig other) =>
+        Kind == other.Kind && Port == other.Port && Entry == other.Entry &&
+        WorkingDirectory == other.WorkingDirectory && RouteMode == other.RouteMode &&
+        (Redirect || Prefix == other.Prefix) && Arguments.SequenceEqual(other.Arguments) &&
+        Environment.Count == other.Environment.Count &&
+        Environment.All(kv => other.Environment.TryGetValue(kv.Key, out var value) && value == kv.Value);
+
+    public void Validate(Settings settings, bool checkFiles)
+    {
+        if (!Guid.TryParseExact(Id, "N", out _)) throw new ArgumentException("无效的服务 ID。");
+        if (string.IsNullOrWhiteSpace(Name) || Name.Length > 100 || Name.Any(char.IsControl))
+            throw new ArgumentException("请填写 1 到 100 个字符的服务名称。");
+        if (!Managed && Kind is not ("static" or "proxy"))
+            throw new ArgumentException("不支持此服务类型。");
+        if (RouteMode is not ("path" or "redirect") || (Redirect && Kind == "static"))
+            throw new ArgumentException("请选择路径代理或端口直达。静态目录只能使用路径模式。");
+        if (CardTitle is null or { Length: > 100 } || CardTitle.Any(char.IsControl) ||
+            CardDescription is null or { Length: > 240 } ||
+            CardDescription.Any(c => char.IsControl(c) && c is not ('\r' or '\n')) ||
+            CardIcon is null || CardIllustration is null)
+            throw new ArgumentException("请检查卡片信息。标题最多 100 个字符，描述最多 240 个字符。");
+        IconImage = CardImage.Parse(CardIcon, 96);
+        IllustrationImage = CardImage.Parse(CardIllustration, 384);
+        if (IconImage is null && (CardIcon.Length > 16 || CardIcon.Any(char.IsControl)))
+            throw new ArgumentException("图标请使用短文本、Emoji 或图片。");
+        if (IllustrationImage is null && CardIllustration != "" && !Dashboard.IsPreset(CardIllustration))
+            throw new ArgumentException("请选择内置插图或上传图片。");
+        if (string.IsNullOrEmpty(Prefix) || Prefix.Length > 256 || !Prefix.StartsWith('/') ||
+            (Prefix != "/" && Prefix[1..].Split('/').Any(segment =>
+                segment.Length == 0 || segment.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))))
+            throw new ArgumentException("前缀须为 / 或 /node1、/team/app 这样的路径，段内仅限英文字母、数字、下划线和连字符。");
+        if (Dashboard.IsReserved(Prefix))
+            throw new ArgumentException("/_wnginx 及其子路径已由应用中心保留。");
+        if (Kind != "static" && (Port is < 1 or > 65535 || Port == settings.AdminPort || Port == settings.Port))
+            throw new ArgumentException("请填写有效的后端端口，且不能与网关或管理端口相同。");
+        if (Entry is null || WorkingDirectory is null || Arguments is null || Environment is null ||
+            Arguments.Any(x => x is null || x.Contains('\0')) ||
+            Environment.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Key.IndexOfAny(['=', '\0']) >= 0 ||
+                p.Value is null || p.Value.Contains('\0')) ||
+            Environment.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != Environment.Count)
+            throw new ArgumentException("路径、参数或环境变量格式不正确。");
+        if (Kind == "proxy") return;
+        if (!IsLocalPath(Entry) || (Kind == "exe" && !Entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("请填写带盘符的本机绝对路径，原生程序需要以 .exe 结尾。");
+        if (Managed && WorkingDirectory.Length != 0 && (!IsLocalPath(WorkingDirectory) ||
+            (checkFiles && !Directory.Exists(WorkingDirectory))))
+            throw new ArgumentException("工作目录必须是存在的本机绝对路径。");
+        if (checkFiles && !(Managed ? File.Exists(Entry) : Directory.Exists(Entry)))
+            throw new ArgumentException(Managed ? "入口文件不存在。" : "静态目录不存在。");
+    }
+
+    private static bool IsLocalPath(string value) =>
+        value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' &&
+        Path.IsPathFullyQualified(value) && !value.AsSpan(2).ContainsAny(':', '\0');
+}
+
+internal sealed record Settings(string Address = "0.0.0.0", int Port = 8080, int AdminPort = 9080)
+{
+    [JsonIgnore] public string Listen => $"http://{Address}:{Port}";
+    [JsonIgnore] public string Panel => $"http://127.0.0.1:{AdminPort}";
+
+    public void Validate()
+    {
+        if (!IPAddress.TryParse(Address, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+            ip.ToString() != Address || Port is < 1 or > 65535 || AdminPort is < 1 or > 65535 || AdminPort == Port)
+            throw new ArgumentException("请填写有效的 IPv4 地址和两个不同的端口。");
+    }
+}
+
+internal sealed record ServiceView(ServiceConfig Config, string State, int? Pid, int? ExitCode,
+    long Clicks, long Visits, long Heat);
+internal sealed record PanelState(string Listen, bool LoginTask, ServiceView[] Services)
+{
+    public IReadOnlyDictionary<string, string> Illustrations => Dashboard.Presets;
+}
+internal sealed record TaskChange([property: JsonRequired] bool Enabled);
+internal sealed record LogView(string[] Lines);
+internal sealed record ApiError(string Error, bool Saved);
+internal sealed class ApplyException(string message, Exception cause) : InvalidOperationException(message, cause);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
+[JsonSerializable(typeof(Settings))]
+[JsonSerializable(typeof(ServiceConfig[]))]
+[JsonSerializable(typeof(ServiceConfig))]
+[JsonSerializable(typeof(PanelState))]
+[JsonSerializable(typeof(AppCard[]))]
+[JsonSerializable(typeof(TrafficFile))]
+[JsonSerializable(typeof(Notice))]
+[JsonSerializable(typeof(TaskChange))]
+[JsonSerializable(typeof(LogView))]
+[JsonSerializable(typeof(ApiError))]
+internal partial class AppJson : JsonSerializerContext;
+
+internal static class Files
+{
+    public static T Load<T>(string path, JsonTypeInfo<T> type, T initial)
+    {
+        if (File.Exists(path))
+            return JsonSerializer.Deserialize(File.ReadAllBytes(path), type)
+                ?? throw new InvalidDataException($"空的配置文件 {path}");
+        Save(path, type, initial);
+        return initial;
+    }
+
+    public static void Save<T>(string path, JsonTypeInfo<T> type, T value)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(value, type));
+            File.Move(temp, path, overwrite: true);
+        }
+        finally { File.Delete(temp); }
+    }
+}

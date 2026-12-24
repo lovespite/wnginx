@@ -1,0 +1,48 @@
+# Build a Windows x64 native executable and package only the files used at runtime.
+$ErrorActionPreference = 'Stop'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Build on Windows x64.' }
+$previousOs = $env:OS
+try {
+    # Some GUI launchers omit OS from their inherited environment.
+    if (-not $env:OS) { $env:OS = 'Windows_NT' }
+    $output = Join-Path $PSScriptRoot 'artifacts\win-x64'
+    dotnet publish (Join-Path $PSScriptRoot 'Wnginx.csproj') -c Release -r win-x64 -o $output
+    if ($LASTEXITCODE -ne 0) { throw 'Native publish failed.' }
+} finally {
+    $env:OS = $previousOs
+}
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$assets = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'obj\project.assets.json') -Raw | ConvertFrom-Json
+$roots = $assets.packageFolders.PSObject.Properties.Name
+$archivePath = Join-Path $PSScriptRoot 'artifacts\Wnginx-win-x64.zip'
+$entries = [ordered]@{
+    'Wnginx.exe' = Join-Path $output 'Wnginx.exe'
+    'README.md' = Join-Path $PSScriptRoot 'README.md'
+    'examples/site.cjs' = Join-Path $PSScriptRoot 'examples\site.cjs'
+}
+foreach ($package in @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.AspNetCore.App.Runtime.win-x64','System.IO.Hashing')) {
+    $id = ($assets.libraries.PSObject.Properties.Name | Where-Object { $_ -like "$package/*" } | Select-Object -First 1)
+    if (-not $id) {
+        $runtime = $assets.project.frameworks.PSObject.Properties.Value.downloadDependencies |
+            Where-Object { $_.name -eq $package } | Select-Object -First 1
+        if ($runtime.version -notmatch '(\d+\.\d+\.\d+)') { throw "No runtime version found for $package" }
+        $id = "$package/$($Matches[1])"
+    }
+    $folder = $roots | ForEach-Object { Join-Path $_ $id } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    foreach ($file in @('LICENSE.txt','THIRD-PARTY-NOTICES.txt')) {
+        $entries["notices/$package/$file"] = Join-Path $folder $file
+    }
+}
+# YARP 2.3.0 uses the .NET Foundation MIT license.
+$entries['notices/Yarp.ReverseProxy/LICENSE.txt'] = $entries['notices/Microsoft.NETCore.App.Runtime.win-x64/LICENSE.txt']
+$stream = [System.IO.File]::Create($archivePath)
+try {
+    $zip = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($item in $entries.GetEnumerator()) {
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $item.Value, $item.Key)
+        }
+    } finally { $zip.Dispose() }
+} finally { $stream.Dispose() }
+Get-Item -LiteralPath $archivePath | Select-Object FullName, Length

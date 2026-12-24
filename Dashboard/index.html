@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Wnginx · 应用中心</title>
+  <link rel="icon" href="/_wnginx/mark.svg">
+  <link rel="stylesheet" href="/_wnginx/dashboard.css">
+  <script src="/_wnginx/dashboard.js" defer></script>
+</head>
+<body>
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.2"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M4.4 8a8.3 8.3 0 0 1 14.5-1L21 10m0-6v6h-6M19.6 16a8.3 8.3 0 0 1-14.5 1L3 14m6 0H3v6"/></symbol>
+    <symbol id="server-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5M7 17.5h.5"/></symbol>
+    <symbol id="open-icon" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="star-icon" viewBox="0 0 24 24"><path d="m12 2.4 3 6.3 7 .9-5.1 4.9 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.6l7-.9z"/></symbol>
+    <symbol id="eye-icon" viewBox="0 0 24 24"><path d="M2 12S5 5 12 5s10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="cursor-icon" viewBox="0 0 24 24"><path d="M9 9l12 4-5 2 4 5-2 2-5-5-2 5zM4 4l1.5 1.5M10 2v3M2 10h3M14 6l2-2M6 14l-2 2"/></symbol>
+    <symbol id="megaphone-icon" viewBox="0 0 24 24"><path d="M3 9h5l11-5v15L8 14H3zM8 9v5m-3 0 2 6h3l-2-6m14-4v3"/></symbol>
+    <symbol id="grid-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="list-icon" viewBox="0 0 24 24"><path d="M3 5.5h1m4 0h13M3 12h1m4 0h13M3 18.5h1m4 0h13"/></symbol>
+    <symbol id="summit" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="orbit" viewBox="0 0 24 24"><path d="M13 2 3 14h8l-1 8 11-13h-9l1-7Z"/></symbol>
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M4 19V6m0 13h17M9 15v-5m5 5V4m5 11V8"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m6.5 9 3 3-3 3m6.5 0h4"/></symbol>
+    <symbol id="forest" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></symbol>
+    <symbol id="dunes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/_wnginx/"><img src="/_wnginx/mark.svg" width="32" height="32" alt="">Wnginx</a>
+      <div class="host"><svg class="icon"><use href="#server-icon"/></svg><span id="address"></span></div>
+      <button id="refresh" type="button" aria-label="刷新应用列表" title="刷新应用列表"><svg class="icon"><use href="#refresh-icon"/></svg></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="toolbar">
+      <div class="title"><h1>应用中心</h1><span id="count" role="status" hidden></span><span class="order" title="已收藏的应用置顶，其他应用按最近 7 个自然日的访问量排序">近 7 天热度排序</span></div>
+      <div class="actions">
+        <label class="search">
+          <svg class="icon"><use href="#search-icon"/></svg>
+          <input id="search" type="search" aria-label="搜索应用名称、描述、路径或标签" placeholder="搜索名称、描述、路径或标签" autocomplete="off" spellcheck="false">
+          <kbd>/</kbd>
+        </label>
+        <div class="views" role="group" aria-label="切换布局">
+          <button id="grid-view" title="卡片视图" aria-label="卡片视图" aria-pressed="true"><svg class="icon"><use href="#grid-icon"/></svg></button>
+          <button id="list-view" title="列表视图" aria-label="列表视图" aria-pressed="false"><svg class="icon"><use href="#list-icon"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <aside id="announcement" aria-labelledby="announcement-title" hidden>
+      <div class="notice-icon"><svg class="icon" aria-hidden="true"><use href="#megaphone-icon"/></svg></div>
+      <div class="announcement-copy">
+        <h2 id="announcement-title"></h2>
+        <div id="announcement-body"></div>
+      </div>
+      <button type="button" id="expand" aria-controls="announcement-body" aria-expanded="false" hidden>展开</button>
+    </aside>
+    <div id="error" role="alert" hidden></div>
+    <div id="tag-filters" role="group" aria-label="按标签筛选，匹配任一选中标签" hidden>
+      <button id="all-tags" type="button" aria-pressed="true">全部</button>
+      <div id="tag-options"></div>
+      <button id="more-tags" type="button" aria-controls="tag-options" aria-expanded="false" hidden>更多标签</button>
+    </div>
+    <section id="cards" aria-label="可访问应用"></section>
+    <div class="empty" id="empty" role="status">
+      <svg class="icon"><use href="#grid-icon"/></svg>
+      <h2 id="empty-title">正在查找可用应用…</h2>
+      <p id="hint"></p>
+      <button id="clear" hidden>清除筛选</button>
+      <noscript>请启用 JavaScript 以查看应用列表。</noscript>
+    </div>
+    <span id="notice" role="status"></span>
+  </main>
+  <footer class="wrap">
+    <span>{{product}}</span>
+    <span>Powered by <a href="mailto:{{supportEmail}}" title="联系技术支持">{{supportEmail}}</a></span>
+  </footer>
+  <template id="card">
+    <article class="card">
+      <a class="entry"></a>
+      <div class="banner"><img alt="" decoding="async"></div>
+      <div class="content">
+        <div class="avatar" aria-hidden="true"></div>
+        <svg class="icon arrow" aria-hidden="true"><use href="#open-icon"/></svg>
+        <div class="copy"><h2></h2><p></p><div class="card-tags"></div></div>
+        <div class="meta">
+          <code></code><span class="direct" hidden>端口直达</span>
+          <div class="stats">
+            <span class="clicks"><svg class="icon" aria-hidden="true"><use href="#cursor-icon"/></svg><span></span></span>
+            <span class="visits"><svg class="icon" aria-hidden="true"><use href="#eye-icon"/></svg><span></span></span>
+          </div>
+        </div>
+      </div>
+    <button type="button" class="favorite" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#star-icon"/></svg></button>
+    </article>
+  </template>
+</body>
+</html>

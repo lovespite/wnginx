@@ -1,0 +1,29 @@
+# .NET build and publish output
+bin/
+obj/
+artifacts/
+
+# Local IDE and test files
+.vs/
+*.user
+*.suo
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Wnginx runtime data when --data points inside the repository
+admin.sha256
+running.lock
+settings.json
+services.json
+notice.json
+traffic.json
+*.json.*.tmp
+logs/
+*.log
+*.log.1
