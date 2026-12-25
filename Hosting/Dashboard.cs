@@ -8,7 +8,7 @@ namespace Wnginx;
 internal sealed record AppCard(string Title, string Description, string[] Tags, string Icon, string Illustration,
     string Href, string Mode, string Symbol, string ClickUrl, long Clicks, long Visits, long Heat);
 
-internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeStore notices)
+internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeStore notices, News news)
 {
     private const string Base = "/_wnginx";
     public static readonly IReadOnlyDictionary<string, string> Presets = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -132,12 +132,23 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
                 "application/json; charset=utf-8");
             return;
         }
-        if (path == Base + "/notice.json")
+        if (path is Base + "/notice.json" or Base + "/popup.json")
         {
-            var notice = notices.Current;
+            var notice = path == Base + "/popup.json" ? notices.Popup.Current : notices.Fixed.Current;
             if (!notice.Enabled) notice = new Notice(false, "", "");
             await WriteAsync(context, JsonSerializer.SerializeToUtf8Bytes(notice, AppJson.Default.Notice),
                 "application/json; charset=utf-8");
+            return;
+        }
+        if (path == Base + "/news.json")
+        {
+            await WriteAsync(context, JsonSerializer.SerializeToUtf8Bytes(news.List(), AppJson.Default.NewsLinkArray),
+                "application/json; charset=utf-8");
+            return;
+        }
+        if (path.StartsWith(News.Prefix, StringComparison.Ordinal))
+        {
+            await news.ServeAsync(context, path[News.Prefix.Length..]);
             return;
         }
         if (path.StartsWith(CardImages.Prefix, StringComparison.Ordinal))

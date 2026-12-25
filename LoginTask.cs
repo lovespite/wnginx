@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Wnginx;
 
-internal sealed class LoginTask(string directory, string instance)
+internal sealed class LoginTask(string directory, string instance, string? newsDirectory)
 {
     private readonly string _name = $"Wnginx-{instance}";
     private readonly Lock _gate = new();
@@ -60,7 +60,9 @@ internal sealed class LoginTask(string directory, string instance)
             throw new InvalidOperationException("请先从固定目录运行 Wnginx.exe，然后再创建登录任务。");
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User!.Value;
-        var argument = directory.EndsWith('\\') ? directory + "\\" : directory;
+        static string QuotePath(string path) => "\"" + (path.EndsWith('\\') ? path + "\\" : path) + "\"";
+        var arguments = "--login --data " + QuotePath(directory);
+        if (newsDirectory != null) arguments += " --news-dir " + QuotePath(newsDirectory);
         return $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -74,7 +76,7 @@ internal sealed class LoginTask(string directory, string instance)
               </Settings>
               <Actions Context="Author"><Exec>
                 <Command>{SecurityElement.Escape(exe)}</Command>
-                <Arguments>--login --data "{SecurityElement.Escape(argument)}"</Arguments>
+                <Arguments>{SecurityElement.Escape(arguments)}</Arguments>
                 <WorkingDirectory>{SecurityElement.Escape(AppContext.BaseDirectory)}</WorkingDirectory>
               </Exec></Actions>
             </Task>

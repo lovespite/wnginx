@@ -2,45 +2,60 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Xml;
 
 namespace Wnginx;
 
-internal sealed record Notice(bool Enabled, string Title, string Html);
+internal sealed record Notice(bool Enabled, string Title, string Html,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? PublicationId = null);
 
 internal sealed class NoticeStore(string directory)
 {
+    public NoticeFile Fixed { get; } = new(Path.Join(directory, "notice.json"), popup: false);
+    public NoticeFile Popup { get; } = new(Path.Join(directory, "notice-popup.json"), popup: true);
+}
+
+internal sealed class NoticeFile(string path, bool popup)
+{
     private static readonly Notice Hidden = new(false, "通知", "");
     private readonly Lock _gate = new();
-    private volatile Notice _current = Load(Path.Join(directory, "notice.json"));
+    private volatile Notice _current = Load(path, popup);
 
     public Notice Current => _current;
 
     public Notice Save(Notice input)
     {
         var clean = Sanitize(input);
+        // Only a publish action creates an ID. Editing a draft or restarting cannot
+        // reset acknowledgements, and the client cannot reuse an earlier ID.
+        if (popup && clean.Enabled) clean = clean with { PublicationId = Guid.NewGuid() };
         lock (_gate)
         {
-            Files.Save(Path.Join(directory, "notice.json"), AppJson.Default.Notice, clean);
+            Files.Save(path, AppJson.Default.Notice, clean);
             _current = clean;
             return clean;
         }
     }
 
-    private static Notice Load(string path)
+    private static Notice Load(string path, bool popup)
     {
         try
         {
             // Even fully JSON-escaped content is smaller than this bound.
             if (new FileInfo(path) is { Exists: true, Length: > 256 * 1024 })
                 throw new InvalidDataException();
-            return Sanitize(Files.Load(path, AppJson.Default.Notice, Hidden));
+            var saved = Files.Load(path, AppJson.Default.Notice, Hidden);
+            var clean = Sanitize(saved);
+            if (!popup || !clean.Enabled) return clean;
+            if (saved.PublicationId is not { } id || id == Guid.Empty) throw new InvalidDataException();
+            return clean with { PublicationId = id };
         }
         catch (Exception e) when (e is JsonException or InvalidDataException or ArgumentException
             or IOException or UnauthorizedAccessException)
         {
             // Keep a corrupt file for recovery; never serve its unvalidated contents.
-            Console.Error.WriteLine("无法读取通知配置，已隐藏通知。请检查 notice.json 或在管理面板中重新保存。");
+            Console.Error.WriteLine($"无法读取通知配置，已隐藏通知。请检查 {Path.GetFileName(path)} 或在管理面板中重新保存。");
             return Hidden;
         }
     }

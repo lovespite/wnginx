@@ -122,13 +122,19 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         var ct = context.RequestAborted;
         string[] parts = path.Split('/');
         var isAction = parts is ["", "api", "services", _, _];
+        var notice = path switch
+        {
+            "/api/notice" => notices.Fixed,
+            "/api/notice/popup" => notices.Popup,
+            _ => null
+        };
         if (HttpMethods.IsGet(request.Method))
         {
             if (path == "/api/state")
                 await response.WriteAsJsonAsync(new PanelState(settings.Listen, allowRemoteAdmin, login.Enabled, services.Views()),
                     AppJson.Default.PanelState, null, ct);
-            else if (path == "/api/notice")
-                await response.WriteAsJsonAsync(notices.Current, AppJson.Default.Notice, null, ct);
+            else if (notice != null)
+                await response.WriteAsJsonAsync(notice.Current, AppJson.Default.Notice, null, ct);
             else if (isAction && parts[4] == "logs")
                 await response.WriteAsJsonAsync(services.Logs(parts[3]), AppJson.Default.LogView, null, ct);
             else response.StatusCode = 404;
@@ -143,9 +149,9 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             return;
         }
         if (path == "/api/services") services.Save(await ReadAsync(request, AppJson.Default.ServiceConfig));
-        else if (path == "/api/notice")
+        else if (notice != null)
         {
-            var saved = notices.Save(await ReadAsync(request, AppJson.Default.Notice));
+            var saved = notice.Save(await ReadAsync(request, AppJson.Default.Notice));
             await response.WriteAsJsonAsync(saved, AppJson.Default.Notice, null, ct);
             return;
         }

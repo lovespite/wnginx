@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from static_checks import check_static
 from process_checks import check_processes
 from dashboard_checks import check_dashboard, PNG_URL
+from news_checks import check_news, read_news
 from web_checks import stage_install, check_web_assets
 
 EXE = (Path(sys.argv[1]) if len(sys.argv) > 1 else
@@ -105,17 +106,25 @@ def suite(folder: Path, upstream: int):
 
     exe = stage_install(EXE, folder / "install")
     cli = [str(exe), "--data", str(folder / "data & 配置")]
-    xml = subprocess.check_output([*cli, "--show-task"]).decode("utf-8-sig")
+    news = folder / "News & 资讯"
+    env_news = folder / "env-news"
+    env_news.mkdir()
+    (env_news / "env.html").write_bytes(b"<h1>Environment</h1>")
+    xml = subprocess.check_output([*cli, "--news-dir", str(news), "--show-task"]).decode("utf-8-sig")
     task = ET.fromstring(xml)
     assert task.findtext(".//{*}LogonType") == "InteractiveToken"
     assert task.findtext(".//{*}RunLevel") == "LeastPrivilege"
     assert task.findtext(".//{*}LogonTrigger/{*}UserId") == task.findtext(".//{*}Principal/{*}UserId")
     assert cli[-1] in task.findtext(".//{*}Arguments")
+    assert f'--news-dir "{news}"' in task.findtext(".//{*}Arguments")
     print("PASS current-user task XML (no task installed)")
 
-    def run(*extra, remote_admin=None):
+    def run(*extra, remote_admin=None, news_env=None):
         env = os.environ.copy()
         env.pop("WNGINX_ALLOW_REMOTE_ADMIN", None)
+        env.pop("WNGINX_NEWS_DIR", None)
+        if news_env is not None:
+            env["WNGINX_NEWS_DIR"] = str(news_env)
         if remote_admin is not None:
             env["WNGINX_ALLOW_REMOTE_ADMIN"] = remote_admin
         process = subprocess.Popen([*cli, *extra], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -162,7 +171,8 @@ def suite(folder: Path, upstream: int):
         assert status == expected, (path, expected, status, result[:500])
         return json.loads(result)
 
-    process, start = run("--listen", f"{LOCAL}:{public}", "--admin-port", str(panel))
+    process, start = run("--listen", f"{LOCAL}:{public}", "--admin-port", str(panel),
+                         "--news-dir", str(news), news_env=env_news)
     try:
         password = re.search(r"admin / ([0-9a-f]+)", start)[1]
         auth = {
@@ -179,6 +189,7 @@ def suite(folder: Path, upstream: int):
         assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
         assert admin("GET", "/api/state")["services"] == []
         print("PASS panel Basic Auth, host/origin controls and separate listeners")
+        check_news(news, request)
         check_dashboard(folder, admin, request, upstream, public, panel, panel_request)
         print("PASS application dashboard, metadata isolation, availability and 307 direct routes")
         check_static(folder, admin, request)
@@ -252,6 +263,7 @@ def suite(folder: Path, upstream: int):
         assert saved_cards[0]["clicks"] > 0 and saved_cards[0]["visits"] > 0
         saved_notice = admin("POST", "/api/notice", {"enabled": True, "title": "服务通知",
             "html": '<p><b>Hello</b>&nbsp;中文<br/><a href="https://example.org/a?x=1&amp;y=2">Link</a></p>'})
+        saved_popup = admin("POST", "/api/notice/popup", dict(saved_notice, title="首次打开提示"))
         for html in ("<p> </p>", '<img src="failed"/>', '<a href="javascript:alert(1)">link</a>',
                      '<a href="data:text/html,abc">link</a>', '<p style="color:red">red</p>'):
             admin("POST", "/api/notice", dict(saved_notice, html=html), expected=400)
@@ -263,6 +275,7 @@ def suite(folder: Path, upstream: int):
     for value in ("1", "TrUe"):
         process, _ = run(remote_admin=value)
         try:
+            assert read_news(request) == []
             assert call(panel, "GET", "/", host=other)[0] == 401
             status, _, body = call(panel, "GET", "/api/state", auth, host=other)
             assert status == 200 and json.loads(body)["allowRemoteAdmin"] is True
@@ -277,8 +290,10 @@ def suite(folder: Path, upstream: int):
         finally:
             stop(process)
 
-    process, start = run("--login")
+    process, start = run("--login", news_env=env_news)
     try:
+        assert read_news(request) == [{"title": "env", "href": "/_wnginx/news/env.html"}]
+        assert request("GET", "/_wnginx/news/env.html")[2] == b"<h1>Environment</h1>"
         assert "Basic Auth" not in start
         assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
         assert call(panel, "GET", "/", {**auth, "Host": f"{other}:{panel}"})[0] == 403
@@ -289,7 +304,8 @@ def suite(folder: Path, upstream: int):
         assert len(admin("GET", "/api/state")["services"]) == 3
         assert json.loads(request("GET", "/_wnginx/apps.json")[2]) == saved_cards
         assert json.loads(request("GET", "/_wnginx/notice.json")[2]) == saved_notice
-        print("PASS persisted visits, clicks, rich text and rejection of unsafe markup")
+        assert json.loads(request("GET", "/_wnginx/popup.json")[2]) == saved_popup
+        print("PASS persisted visits, clicks, rich text, popup publication ID and rejection of unsafe markup")
         assert request("GET", "/node2/sub/hello")[0] == 200
         assert request("GET", "/else")[0] == 503
         print("PASS persisted settings, credentials and selected startup services")

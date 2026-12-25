@@ -3,11 +3,13 @@
 const byId = id => document.getElementById(id);
 const cards = byId("cards"), search = byId("search");
 const tagOptions = byId("tag-options"), moreTags = byId("more-tags");
+const popup = byId("popup");
 const selectedTags = new Set();
 const expandedCards = new Set();
 const tagLimit = 8;
 const favoriteKey = "wnginx.favorites.v1";
-let ranked = [], apps = [], ready = false, loading = false, noticeTimeout, lastNotice;
+let ranked = [], apps = [], ready = false, loading = false, noticeTimeout, lastNotice, lastNews;
+let checkPopup = true, popupKey;
 let favorites = loadFavorites();
 byId("address").textContent = location.host;
 
@@ -249,38 +251,80 @@ byId("expand").onclick = () => {
 };
 window.addEventListener("resize", measureNotice);
 
+// NoticeFile already produces allowlisted HTML. Rebuild the DOM here too,
+// so pasted styles, arbitrary attributes and active elements cannot run.
+function renderNoticeBody(body, html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const allowed = new Set("p div br b strong i em u s strike ul ol li h3 blockquote a".split(" "));
+  function append(parent, node) {
+    if (node.nodeType === Node.TEXT_NODE) { parent.append(node.data); return; }
+    if (!allowed.has(node.localName)) return;
+    const clean = document.createElement(node.localName);
+    if (node.localName === "a") {
+      if (!/^https?:\/\//i.test(node.getAttribute("href") || "")) return;
+      clean.href = node.getAttribute("href");
+      clean.target = "_blank";
+      clean.rel = "noopener noreferrer";
+    }
+    for (const child of node.childNodes) append(clean, child);
+    parent.append(clean);
+  }
+  body.replaceChildren();
+  for (const child of template.content.childNodes) append(body, child);
+}
+
 function showNotice(data) {
   const snapshot = JSON.stringify(data);
   if (lastNotice === snapshot) return;
-  const region = byId("announcement"), body = byId("announcement-body");
-  body.replaceChildren();
-  region.hidden = !data.enabled;
+  byId("announcement").hidden = !data.enabled;
   byId("announcement-title").textContent = data.title;
+  renderNoticeBody(byId("announcement-body"), data.html);
   if (data.enabled) {
-    // NoticeStore already produces allowlisted HTML. Rebuild the DOM here too,
-    // so pasted styles, arbitrary attributes and active elements cannot run.
-    const template = document.createElement("template");
-    template.innerHTML = data.html;
-    const allowed = new Set("p div br b strong i em u s strike ul ol li h3 blockquote a".split(" "));
-    function append(parent, node) {
-      if (node.nodeType === Node.TEXT_NODE) { parent.append(node.data); return; }
-      if (!allowed.has(node.localName)) return;
-      const clean = document.createElement(node.localName);
-      if (node.localName === "a") {
-        if (!/^https?:\/\//i.test(node.getAttribute("href") || "")) return;
-        clean.href = node.getAttribute("href");
-        clean.target = "_blank";
-        clean.rel = "noopener noreferrer";
-      }
-      for (const child of node.childNodes) append(clean, child);
-      parent.append(clean);
-    }
-    for (const child of template.content.childNodes) append(body, child);
     byId("expand").setAttribute("aria-expanded", "false");
     byId("expand").textContent = "展开";
     measureNotice();
   }
   lastNotice = snapshot;
+}
+
+function showPopup(data) {
+  // Only check on page entry. A failed request can retry at the next refresh.
+  checkPopup = false;
+  if (!data.enabled || !data.publicationId) return popup.close();
+  popupKey = "wnginx.popup." + data.publicationId;
+  try {
+    if (localStorage.getItem(popupKey)) return popup.close();
+  } catch {}
+  byId("popup-title").textContent = data.title;
+  renderNoticeBody(byId("popup-body"), data.html);
+  popup.showModal();
+}
+byId("acknowledge").onclick = () => {
+  popup.close();
+  try {
+    localStorage.setItem(popupKey, "1");
+  } catch {
+    toast("浏览器存储不可用，下次打开时将再次显示通知");
+  }
+};
+
+function showNews(items) {
+  const snapshot = JSON.stringify(items);
+  if (lastNews === snapshot) return;
+  const links = items.slice(0, 12).map(item => {
+    const link = document.createElement("a");
+    link.href = item.href;
+    link.textContent = link.title = item.title;
+    return link;
+  });
+  if (!links.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "暂无新闻";
+    links.push(empty);
+  }
+  byId("news-links").replaceChildren(...links);
+  lastNews = snapshot;
 }
 
 async function readJson(name) {
@@ -295,9 +339,14 @@ async function refresh(manual = false) {
     byId("refresh").classList.add("rotating");
     setTimeout(() => byId("refresh").classList.remove("rotating"), 550);
   }
+  const extras = [
+    readJson("notice").then(showNotice),
+    readJson("news").then(showNews)
+  ];
+  if (checkPopup) extras.push(readJson("popup").then(showPopup));
+  const pending = Promise.allSettled(extras);
   try {
-    const [data, notice] = await Promise.all([readJson("apps"), readJson("notice").catch(() => null)]);
-    if (notice) showNotice(notice);
+    const data = await readJson("apps");
     byId("error").hidden = true;
     if (!ready || JSON.stringify(data) !== JSON.stringify(ranked)) {
       ready = true;
@@ -311,6 +360,7 @@ async function refresh(manual = false) {
     byId("error").textContent = ready ? "未能更新，当前显示上次读取的应用。" : "无法获取应用列表，请刷新重试。";
     if (!ready) byId("empty").hidden = true;
   } finally {
+    await pending;
     loading = false;
   }
 }
@@ -333,6 +383,7 @@ moreTags.onclick = () => {
 byId("clear").onclick = () => { search.value = ""; selectedTags.clear(); applyTags(); search.focus(); };
 search.oninput = filter;
 document.addEventListener("keydown", event => {
+  if (popup.open) return;
   if (event.key === "/" && event.target !== search && !(event.ctrlKey || event.altKey || event.metaKey)) {
     event.preventDefault();
     search.focus();
@@ -341,10 +392,13 @@ document.addEventListener("keydown", event => {
     cards.querySelector(".card:not([hidden]) .entry")?.click();
 });
 window.addEventListener("storage", event => {
+  if (event.key === popupKey && event.newValue) popup.close();
   if (event.key === favoriteKey || event.key == null) { favorites = loadFavorites(); renderCards(); }
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-window.addEventListener("pageshow", event => { if (event.persisted) refresh(); });
+window.addEventListener("pageshow", event => {
+  if (event.persisted) { checkPopup = true; refresh(); }
+});
 try { setLayout(localStorage.getItem("wnginx.layout") === "list"); } catch {}
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 15000);

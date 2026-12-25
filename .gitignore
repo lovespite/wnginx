@@ -24,6 +24,7 @@ services.json
 services.json.*.bak
 card-images/
 notice.json
+notice-popup.json
 traffic.json
 *.json.*.tmp
 logs/

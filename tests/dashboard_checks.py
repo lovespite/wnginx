@@ -19,13 +19,15 @@ CLICK_HEADERS = {"X-Wnginx-Click": "1"}
 
 def check_notice(admin, fetch):
     api = "/api/notice"
+    popup_api = api + "/popup"
 
-    def public_notice():
-        return json.loads(fetch("/_wnginx/notice.json", "application/json"))
+    def public_notice(name="notice"):
+        return json.loads(fetch(f"/_wnginx/{name}.json", "application/json"))
 
     initial = admin("GET", api)
+    initial_popup = admin("GET", popup_api)
     hidden = {"enabled": False, "title": "", "html": ""}
-    assert public_notice() == hidden
+    assert public_notice() == public_notice("popup") == hidden
     try:
         draft = {"enabled": False, "title": "Private draft", "html": "<p>Private content</p>"}
         saved = admin("POST", api, draft)
@@ -38,6 +40,20 @@ def check_notice(admin, fetch):
         assert saved == admin("GET", api) == public_notice()
         assert saved["enabled"] is True and saved["title"] == live["title"]
         assert "<strong>Welcome</strong>" in saved["html"] and "Wnginx" in saved["html"]
+
+        assert admin("POST", popup_api, draft) == admin("GET", popup_api) == draft
+        assert public_notice("popup") == hidden
+        popup = admin("POST", popup_api, dict(live, title="更新提示"))
+        assert popup["publicationId"] and popup["html"] == saved["html"]
+        assert popup == public_notice("popup") == admin("GET", popup_api)
+        admin("POST", popup_api, dict(popup, html="<script>alert(1)</script>"), expected=400)
+        assert public_notice("popup") == popup
+        # Republishing even the exact same content must prompt users again.
+        updated = admin("POST", popup_api, popup)
+        assert updated["publicationId"] != popup["publicationId"]
+        assert updated == public_notice("popup")
+        assert admin("POST", popup_api, dict(updated, enabled=False)) == dict(live, title="更新提示", enabled=False)
+        assert public_notice("popup") == hidden and public_notice() == saved
 
         unsafe = dict(live, html='<p onclick="alert(1)">Text<script>alert(2)</script></p>')
         try:
@@ -53,8 +69,9 @@ def check_notice(admin, fetch):
             html = canonical["html"].lower()
             assert "<script" not in html and "onclick=" not in html, html
     finally:
+        admin("POST", popup_api, initial_popup)
         admin("POST", api, initial)
-    assert public_notice() == hidden
+    assert public_notice() == public_notice("popup") == hidden
 
 
 def check_dashboard(workdir: Path, admin, request, upstream: int, public: int, panel: int, panel_request):

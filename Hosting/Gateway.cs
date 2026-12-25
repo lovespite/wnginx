@@ -6,9 +6,9 @@ using Yarp.ReverseProxy.Forwarder;
 namespace Wnginx;
 
 internal sealed class Gateway(Services services, ProcessManager processes, IHttpForwarder forwarder,
-    TrafficStore traffic, NoticeStore notices) : IDisposable
+    TrafficStore traffic, NoticeStore notices, News news) : IDisposable
 {
-    private readonly Dashboard _dashboard = new(services, traffic, notices);
+    private readonly Dashboard _dashboard = new(services, traffic, notices, news);
     private readonly HttpMessageInvoker _client = new(new SocketsHttpHandler
     {
         UseProxy = false,

@@ -19,13 +19,14 @@ static async Task<int> RunAsync(string[] args)
 {
     var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Wnginx");
     bool reset = false, login = false, stop = false, showTask = false;
-    string? listen = null;
+    string? listen = null, newsDirectory = null;
     int? admin = null;
     for (int i = 0; i < args.Length; ++i)
     {
         switch (args[i])
         {
             case "--data" when i + 1 < args.Length: directory = args[++i]; break;
+            case "--news-dir" when i + 1 < args.Length: newsDirectory = args[++i]; break;
             case "--listen" when i + 1 < args.Length: listen = args[++i]; break;
             case "--admin-port" when i + 1 < args.Length: admin = int.Parse(args[++i]); break;
             case "--reset-password": reset = true; break;
@@ -36,6 +37,7 @@ static async Task<int> RunAsync(string[] args)
                 Console.WriteLine("""
                     Wnginx · Windows 用户模式网页服务管理器
                     --data DIR          数据目录，默认 %LOCALAPPDATA%\Wnginx
+                    --news-dir DIR      应用中心 News! 的 HTML 目录，优先于环境变量 WNGINX_NEWS_DIR
                     --listen IP:PORT    设置并保存网关地址，默认 0.0.0.0:8080
                     --admin-port PORT   设置并保存管理面板端口，默认 9080
                     --reset-password    启动时重新生成管理密码
@@ -53,7 +55,8 @@ static async Task<int> RunAsync(string[] args)
     using var identity = WindowsIdentity.GetCurrent();
     var key = identity.User!.Value + "|" + directory.ToUpperInvariant();
     var instance = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..20];
-    var task = new LoginTask(directory, instance);
+    if (newsDirectory != null) newsDirectory = News.ResolveDirectory(newsDirectory);
+    var task = new LoginTask(directory, instance, newsDirectory);
     if (showTask) { Console.WriteLine(task.BuildXml()); return 0; }
     var eventName = @"Local\Wnginx-" + instance;
     if (stop)
@@ -88,6 +91,7 @@ static async Task<int> RunAsync(string[] args)
     using var processes = new ProcessManager(directory, settings.Address);
     using var traffic = new TrafficStore(directory);
     var notices = new NoticeStore(directory);
+    var news = new News(newsDirectory ?? News.ResolveDirectory(Environment.GetEnvironmentVariable("WNGINX_NEWS_DIR")));
     var services = new Services(directory, settings, processes, traffic);
     var remoteAdmin = Environment.GetEnvironmentVariable("WNGINX_ALLOW_REMOTE_ADMIN")?.Trim();
     var allowRemoteAdmin = remoteAdmin == "1" || string.Equals(remoteAdmin, "true", StringComparison.OrdinalIgnoreCase);
@@ -110,7 +114,7 @@ static async Task<int> RunAsync(string[] args)
     });
     builder.Services.AddHttpForwarder();
     await using var app = builder.Build();
-    using var gateway = new Gateway(services, processes, app.Services.GetRequiredService<IHttpForwarder>(), traffic, notices);
+    using var gateway = new Gateway(services, processes, app.Services.GetRequiredService<IHttpForwarder>(), traffic, notices, news);
     app.UseWebSockets();
     app.Run(context => context.Connection.LocalPort == settings.AdminPort
         ? panel.HandleAsync(context) : gateway.HandleAsync(context));

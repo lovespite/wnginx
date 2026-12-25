@@ -11,8 +11,8 @@ internal static partial class StaticSite
         Mappings = { [".mjs"] = "text/javascript", [".webmanifest"] = "application/manifest+json" }
     };
     private static readonly char[] InvalidChars = Path.GetInvalidFileNameChars();
-    private const FileAttributes Blocked = FileAttributes.Hidden | FileAttributes.System |
-                                           FileAttributes.ReparsePoint | FileAttributes.Device;
+    internal const FileAttributes Blocked = FileAttributes.Hidden | FileAttributes.System |
+                                            FileAttributes.ReparsePoint | FileAttributes.Device;
 
     public static bool HasIndex(string root)
     {
@@ -30,7 +30,8 @@ internal static partial class StaticSite
         }
     }
 
-    public static async Task ServeAsync(HttpContext context, string root, PathString path, bool spa)
+    public static async Task ServeAsync(HttpContext context, string root, PathString path, bool spa,
+        string? contentTypeOverride = null)
     {
         var request = context.Request;
         var response = context.Response;
@@ -100,7 +101,7 @@ internal static partial class StaticSite
             var lastModified = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
             response.StatusCode = StatusCodes.Status200OK;
             response.Headers.XContentTypeOptions = "nosniff";
-            await TypedResults.File(stream, contentType, lastModified: lastModified,
+            await TypedResults.File(stream, contentTypeOverride ?? contentType, lastModified: lastModified,
                 enableRangeProcessing: true).ExecuteAsync(context);
         }
         catch (Exception ex) when (!response.HasStarted && ex is IOException or UnauthorizedAccessException)
@@ -119,7 +120,7 @@ internal static partial class StaticSite
             item.Quality is null or > 0) == true;
     }
 
-    private static bool IsUnsafeSegment(string name)
+    internal static bool IsUnsafeSegment(string name)
     {
         if (name[0] == '.' || name[^1] is '.' or ' ' || name.IndexOfAny(InvalidChars) >= 0 ||
             name.Contains("%2f", StringComparison.OrdinalIgnoreCase)) return true;

@@ -266,7 +266,7 @@ function confirmChange(title, text, caption, path, body, feedback, destructive =
 }
 
 function showSection(id) {
-  for (const tab of document.querySelectorAll(".tabs button")) {
+  for (const tab of document.querySelectorAll("#config .tabs button")) {
     const panel = $(tab.getAttribute("aria-controls"));
     panel.hidden = panel.id !== id;
     tab.setAttribute("aria-pressed", String(!panel.hidden));
@@ -655,7 +655,7 @@ $("editor").onclose = () => {
   $("config").reset();
   editing = null;
 };
-for (const tab of document.querySelectorAll(".tabs button")) {
+for (const tab of document.querySelectorAll("#config .tabs button")) {
   tab.onclick = () => showSection(tab.getAttribute("aria-controls"));
 }
 // Native validation cannot focus a required field while its section is hidden.
@@ -734,7 +734,13 @@ $("log-refresh").onclick = refreshLogs;
 const noticeTags = new Set("p div br strong b em i u s strike ul ol li h3 blockquote a".split(" "));
 const noticeBody = $("notice-body");
 const noticeDialog = $("notice-editor");
-let noticeVersion = 0, noticePublished = false, linkRange;
+const noticeTabs = $("notice-types").children;
+const noticeEdits = new Map();
+let noticeVersion = 0, noticeType, noticeOriginal, noticePublished = false, linkRange;
+
+function noticeApi() {
+  return noticeType === "popup" ? "notice/popup" : "notice";
+}
 
 function publicLink(raw) {
   const value = raw?.trim();
@@ -784,8 +790,23 @@ function noticeHtml() {
   return container.innerHTML.replaceAll("<br>", "<br/>").replaceAll("&nbsp;", "&#160;");
 }
 
+function updateNoticeTabs() {
+  for (const tab of noticeTabs) {
+    const edited = noticeEdits.has(tab.value);
+    tab.setAttribute("aria-pressed", String(tab.value === noticeType));
+    tab.classList.toggle("edited", edited);
+    tab.title = edited ? "有未保存的修改" : "";
+  }
+}
+
 function updateNotice() {
-  const length = noticeHtml().length;
+  if (!noticeOriginal) return;
+  const html = noticeHtml(), title = $("notice-title").value;
+  if (html !== noticeOriginal.html || title !== noticeOriginal.title)
+    noticeEdits.set(noticeType, { title, html, enabled: noticePublished, original: noticeOriginal });
+  else noticeEdits.delete(noticeType);
+  updateNoticeTabs();
+  const length = html.length;
   $("notice-size").textContent = length + " / 24000";
   $("notice-size").classList.toggle("over", length > 24000);
   message("notice-error");
@@ -804,20 +825,28 @@ function previewNotice(preview) {
   updateNotice();
 }
 
-async function loadNotice() {
+async function loadNotice(type, feedback = "") {
   const version = ++noticeVersion;
+  noticeType = type;
+  noticeOriginal = null;
+  updateNoticeTabs();
   if (!noticeDialog.open) noticeDialog.showModal();
   $("notice-loading").hidden = false;
   for (const id of ["notice-content", "notice-footer", "notice-retry", "notice-state", "link-row"]) $(id).hidden = true;
   message("notice-error");
   try {
-    const data = await api("notice");
+    const data = noticeEdits.get(type) ?? await api(noticeApi());
     if (version !== noticeVersion) return;
     noticePublished = data.enabled;
-    $("notice-title").value = data.title || "通知";
+    $("notice-title").value = data.title;
     const inert = document.implementation.createHTMLDocument("").createElement("template");
     inert.innerHTML = data.html;
     noticeBody.replaceChildren(cleanNotice(inert.content));
+    for (const control of $("format").querySelectorAll("[data-command]")) control.setAttribute("aria-pressed", "false");
+    noticeOriginal = data.original ?? { title: data.title, html: noticeHtml() };
+    $("notice-help").textContent = feedback + (type === "popup"
+      ? "每次发布或更新后，用户首次打开应用中心时会看到弹窗。点击“知道了”后，同一浏览器不再显示本次通知。"
+      : "通知固定显示在应用卡片上方，长正文可展开。");
     $("notice-state").textContent = noticePublished ? "已发布" : "草稿";
     $("notice-state").classList.toggle("published", noticePublished);
     $("draft").textContent = noticePublished ? "撤下并保存草稿" : "保存草稿";
@@ -848,14 +877,22 @@ async function saveNotice(enabled) {
   button.textContent = "保存中…";
   try {
     const title = $("notice-title").value.trim() || "通知";
-    await api("notice", {enabled, title, html});
-    noticeDialog.close();
-    toast(enabled ? "已发布到应用中心" : noticePublished ? "已撤下通知并保存草稿" : "已保存通知草稿");
+    await api(noticeApi(), {enabled, title, html});
   } catch (error) {
-    message("notice-error", error.message);
+    return message("notice-error", error.message);
   } finally {
     busy = noticeDialog.inert = false;
     button.textContent = caption;
+  }
+  noticeEdits.delete(noticeType);
+  const feedback = enabled ? "已发布到应用中心" : noticePublished ? "已撤下通知并保存草稿" : "已保存通知草稿";
+  const [other] = noticeEdits.keys();
+  if (other) {
+    const name = noticeType === "popup" ? "弹窗" : "固定区域";
+    await loadNotice(other, name + feedback + "。下方还有未保存的修改。");
+  } else {
+    noticeDialog.close();
+    toast(feedback);
   }
 }
 
@@ -911,9 +948,17 @@ function applyLink() {
   updateNotice();
 }
 
-$("open-notice").onclick = $("notice-retry").onclick = loadNotice;
+$("open-notice").onclick = () => loadNotice("fixed");
+$("notice-retry").onclick = () => loadNotice(noticeType);
+for (const tab of noticeTabs) tab.onclick = () => {
+  if (busy || tab.value === noticeType) return;
+  if (!$("link-row").hidden) return message("notice-error", "请先应用或取消正在编辑的链接。");
+  loadNotice(tab.value);
+};
 noticeDialog.onclose = () => {
   ++noticeVersion;
+  noticeEdits.clear();
+  noticeOriginal = null;
   linkRange = null;
   noticeBody.replaceChildren();
   $("preview-body").replaceChildren();

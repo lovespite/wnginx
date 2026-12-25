@@ -103,7 +103,7 @@ internal sealed record ServiceConfig
             throw new ArgumentException(Managed ? "入口文件不存在。" : "静态目录不存在。");
     }
 
-    private static bool IsLocalPath(string value) =>
+    internal static bool IsLocalPath(string value) =>
         value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' &&
         Path.IsPathFullyQualified(value) && !value.AsSpan(2).ContainsAny(':', '\0');
 }
@@ -139,6 +139,7 @@ internal sealed class ApplyException(string message, Exception cause) : InvalidO
 [JsonSerializable(typeof(ServiceConfig))]
 [JsonSerializable(typeof(PanelState))]
 [JsonSerializable(typeof(AppCard[]))]
+[JsonSerializable(typeof(NewsLink[]))]
 [JsonSerializable(typeof(TrafficFile))]
 [JsonSerializable(typeof(Notice))]
 [JsonSerializable(typeof(TaskChange))]

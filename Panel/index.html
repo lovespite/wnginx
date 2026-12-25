@@ -111,7 +111,7 @@
     </section>
   </main>
   <footer class="wrap">
-    <span>Wnginx · 前端 v1.0.1 · 后端 v{{backendVersion}} · ©Lovespite</span>
+    <span>Wnginx · 前端 v1.1.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
     <span>Powered by <a href="mailto:{{supportEmail}}" title="联系技术支持">{{supportEmail}}</a></span>
   </footer>
   <dialog id="editor" aria-labelledby="editor-title">
@@ -228,8 +228,13 @@
       <div class="grow"></div>
       <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
     </div>
+    <div id="notice-types" class="tabs flex" role="group" aria-label="通知类型">
+      <button type="button" value="fixed" aria-pressed="true" aria-controls="notice-content">固定区域</button>
+      <button type="button" value="popup" aria-pressed="false" aria-controls="notice-content">弹窗</button>
+    </div>
     <div id="notice-loading" class="empty" role="status">正在读取通知…</div>
     <div id="notice-content" class="modal-body" hidden>
+      <p id="notice-help" role="status"></p>
       <label>通知标题<input id="notice-title" maxlength="80" placeholder="通知" autocomplete="off"></label>
       <div>
         <div class="flex notice-heading">

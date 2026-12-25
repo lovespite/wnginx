@@ -152,7 +152,7 @@ textarea { resize: vertical }
 form p { font-size: 13px }
 #editor { width: min(660px, 94%); overflow: hidden }
 #config { max-height: 92dvh; display: flex; flex-direction: column }
-#config .modal-title { border-bottom: none; padding-bottom: 4px }
+#config .modal-title, #notice-editor .modal-title { border-bottom: none; padding-bottom: 4px }
 .tabs { border-bottom: 1px solid var(--line); padding-inline: 24px; gap: 20px }
 .tabs button { border: none; border-radius: 0; border-bottom: 2px solid transparent; padding: 10px 2px; color: var(--muted) }
 .tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600 }
@@ -209,6 +209,8 @@ form p { font-size: 13px }
 #presets img { width: 100%; aspect-ratio: 2.5; object-fit: cover; border-radius: 5px }
 #notice-editor { width: min(670px, 94%) }
 #notice-editor .modal-title { position: sticky; top: 0; z-index: 1 }
+#notice-types .edited::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent) }
+#notice-help { font-size: 13px }
 #notice-state { font-size: 12px; padding: 3px 9px; border-radius: 20px; background: #eff2f3; color: var(--muted) }
 #notice-state.published { color: var(--accent); background: var(--soft) }
 #notice-title { width: 100%; font-weight: 400 }

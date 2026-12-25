@@ -77,16 +77,33 @@ button[data-tag] span{min-width:0;white-space:nowrap;overflow:hidden;text-overfl
 .notice-icon .icon{width:21px;height:21px}
 .announcement-copy{flex:1;min-width:0;overflow-wrap:anywhere}
 #announcement h2{font-size:16px;line-height:1.4;color:#155a4e;margin-bottom:4px}
-#announcement-body{font-size:14px;line-height:1.65;color:#355c56;display:flow-root}
+.notice-body{font-size:14px;line-height:1.65;color:#355c56;display:flow-root}
 #announcement-body.short{max-height:4.95em;overflow:hidden}
-#announcement-body a{color:#056c61;text-decoration:underline;text-underline-offset:3px}
-#announcement-body :is(p,ol,ul,blockquote,h3){margin:5px 0}
-#announcement-body :is(ol,ul){padding-left:24px}
-#announcement-body blockquote{border-left:3px solid #90bcaf;padding-left:12px}
-#announcement-body h3{font-size:15px}
-#announcement-body :first-child{margin-top:0}
-#announcement-body :last-child{margin-bottom:0}
+.notice-body a{color:#056c61;text-decoration:underline;text-underline-offset:3px}
+.notice-body :is(p,ol,ul,blockquote,h3){margin:5px 0}
+.notice-body :is(ol,ul){padding-left:24px}
+.notice-body blockquote{border-left:3px solid #90bcaf;padding-left:12px}
+.notice-body h3{font-size:15px}
+.notice-body :first-child{margin-top:0}
+.notice-body :last-child{margin-bottom:0}
 #expand{background:#fff9;padding:6px 10px;border-radius:8px;color:#176454;font-size:13px}
+#popup{width:min(500px,calc(100% - 36px));max-height:85dvh;color:inherit;border:0;border-radius:18px;padding:26px;box-shadow:0 20px 70px #102b3738;overflow-wrap:anywhere}
+#popup[open]{display:flex;flex-direction:column;gap:20px}
+#popup::backdrop{background:#142e3b66}
+body:has(#popup[open]){overflow:hidden}
+.popup-content{overflow:auto;overscroll-behavior:contain}
+.popup-heading{display:flex;align-items:center;gap:13px;margin-bottom:20px}
+#popup-title{font-size:20px;line-height:1.45}
+#popup-body{font-size:15px;line-height:1.8;color:#364d57}
+#acknowledge{align-self:flex-end;flex:none;background:var(--accent);border-radius:9px;padding:10px 24px;color:white;font-size:15px;font-weight:600}
+#acknowledge:hover{background:#0a584c}
+#news{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:24px;background:white;border:1px solid var(--line);border-radius:16px;padding:15px 24px;margin-bottom:26px}
+#news-title{display:flex;gap:9px;align-items:center;color:var(--accent);font-size:19px;border-right:1px solid var(--line);padding:14px 24px 14px 0}
+#news-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,32px);column-gap:24px;line-height:32px;font-size:14px}
+#news-links a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#354f5b;outline-offset:-2px}
+#news-links a:before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:#71ad9f;vertical-align:3px;margin-right:9px}
+#news-links a:hover,#news-links a:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+#news-links p{grid-area:2/1/3/-1;color:var(--muted)}
 .card:hover{transform:translateY(-3px);box-shadow:0 10px 26px #223f5115,0 0 0 1px #1d3d5114}
 .banner{aspect-ratio:3/1;background:#deede9;overflow:hidden}
 .banner img{width:100%;height:100%;display:block;object-fit:cover;transition:transform .35s}
@@ -139,6 +156,12 @@ code{font:13px/20px Consolas,monospace;color:#52716f;overflow:hidden;text-overfl
   #cards{grid-template-columns:minmax(0,1fr);gap:18px}.content{padding:0 19px 17px}.copy{margin:12px 0 15px}
   .title{gap:10px}.order{display:block;margin-left:auto;font-size:12px}
   #announcement{padding:14px;gap:10px;margin-bottom:18px}.notice-icon{width:29px;height:29px}.notice-icon .icon{width:17px;height:17px}
+  #popup{padding:20px}#popup-title{font-size:18px}
+  #news{grid-template-columns:minmax(0,1fr);gap:6px;padding:14px 16px;margin-bottom:20px}
+  #news-title{border:none;padding:0;font-size:17px}
+  #news-links{column-gap:10px;font-size:13px}
+  #news-links a{color:var(--accent)}
+  #news-links a:before{display:none}
   .list .content{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;padding:16px}
   .list .avatar{grid-row:1}.list .meta{grid-column:1/3;max-width:100%;justify-content:flex-start;gap:8px}
   .list .copy{padding-right:38px}.list .favorite{top:16px;right:13px;margin-top:0}
