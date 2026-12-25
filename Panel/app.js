@@ -158,7 +158,7 @@ function serviceRow(service, query) {
     button("edit", "编辑", () => openEditor(c)),
     button("delete", "删除", () => confirmChange(
       "删除服务？", "将移除“" + c.name + "”的配置并停止对应的托管进程或路由，保留本机文件。",
-      "删除", path + "delete", {}, "已删除 " + c.name, true), "remove")
+      "删除", () => mutate(path + "delete", {}, "已删除 " + c.name, $("confirm")), true), "remove")
   );
   row.insertCell().append(controls);
   return row;
@@ -205,7 +205,7 @@ async function refresh(manual = false) {
     $("task").setAttribute("aria-checked", String(state.loginTask));
     $("connection").textContent = "已连接";
     $("connection").className = "live";
-    for (const id of ["create", "mount", "copy-listen", "task", "open-notice"]) $(id).disabled = false;
+    for (const id of ["create", "mount", "copy-listen", "task", "open-notice", "open-news"]) $(id).disabled = false;
     message("error");
     if (changed) render();
     if (manual) toast("服务状态已刷新");
@@ -255,12 +255,12 @@ function clearFilter() {
   $("search").value = "";
   render();
 }
-function confirmChange(title, text, caption, path, body, feedback, destructive = false) {
+function confirmChange(title, text, caption, action, destructive = false) {
   $("confirm-title").textContent = title;
   $("confirm-text").textContent = text;
   $("accept").textContent = caption;
   $("accept").className = destructive ? "danger" : "primary";
-  $("accept").onclick = () => mutate(path, body, feedback, $("confirm"));
+  $("accept").onclick = action;
   message("confirm-error");
   $("confirm").showModal();
 }
@@ -753,7 +753,7 @@ $("task").onclick = () => {
   confirmChange(enabled ? "启用登录启动？" : "关闭登录启动？",
     enabled ? "将为当前 Windows 用户注册计划任务。下次登录时，Wnginx 会启动所有勾选自动启动的服务。"
       : "将移除当前用户的 Wnginx 计划任务。正在运行的服务不受影响。",
-    enabled ? "启用" : "关闭", "login-task", { enabled }, enabled ? "已启用登录启动" : "已关闭登录启动");
+    enabled ? "启用" : "关闭", () => mutate("login-task", { enabled }, enabled ? "已启用登录启动" : "已关闭登录启动", $("confirm")));
 };
 $("config").oninput = event => {
   message("form-error");
@@ -772,6 +772,154 @@ $("config").onsubmit = event => {
   }
 };
 $("log-refresh").onclick = refreshLogs;
+
+const newsManager = $("news-manager");
+const newsEditor = $("news-editor");
+const newsSource = $("news-html");
+const newsPreview = $("news-preview");
+const newsToggle = $("news-preview-toggle");
+const newsDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+
+async function newsRequest(dialog, action) {
+  if (busy) return;
+  const errorId = dialog.querySelector('[role="alert"]').id;
+  message(errorId);
+  message("news-status");
+  busy = dialog.inert = true;
+  try {
+    return await action();
+  } catch (error) {
+    message(errorId, error.message);
+  } finally {
+    busy = dialog.inert = false;
+  }
+}
+
+function newsUrl(name) {
+  return routeUrl("/_wnginx/news/" + encodeURIComponent(name), false);
+}
+
+function newsRow({ name, size, modified }) {
+  const row = element("li", "flex");
+  const info = element("div", "grow");
+  const title = element("div", "route");
+  const label = element("bdi", "truncate", name);
+  label.title = name;
+  const url = newsUrl(name);
+  if (url) {
+    const link = element("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.append(label, icon("open"));
+    title.append(link);
+  } else title.append(label);
+  const bytes = size < 1024 ? size + " B" : (size / 1024).toFixed(1) + " KiB";
+  info.append(title, element("small", "", bytes + " · " + newsDate.format(new Date(modified))));
+  const controls = element("div", "controls flex");
+  const edit = button("edit", "编辑 " + name, () => editNews(name));
+  const remove = button("delete", "删除 " + name, () => confirmChange(
+    "删除新闻？", "将从新闻目录永久删除“" + name + "”，原链接也将失效。", "删除",
+    () => changeNews($("confirm"), "delete", { name }, "已删除"), true), "remove");
+  edit.append(element("span", "", "编辑"));
+  remove.append(element("span", "", "删除"));
+  controls.append(edit, remove);
+  row.append(info, controls);
+  return row;
+}
+
+async function loadNews(feedback = "") {
+  if (busy) return;
+  if (!newsManager.open) newsManager.showModal();
+  $("news-count").textContent = "正在读取…";
+  for (const id of ["news-list", "news-empty", "news-location"]) $(id).hidden = true;
+  const listing = await newsRequest(newsManager, () => api("news"));
+  $("news-count").textContent = listing ? listing.files.length + " 个文件" : "";
+  message("news-status", feedback);
+  if (!listing) return;
+  $("news-directory").textContent = listing.directory;
+  $("news-location").hidden = false;
+  $("news-list").replaceChildren(...listing.files.map(newsRow));
+  $("news-list").hidden = !listing.files.length;
+  $("news-empty").hidden = !!listing.files.length;
+}
+
+async function changeNews(dialog, action, data, feedback) {
+  const result = await newsRequest(dialog, async () => {
+    const body = action === "upload" ? await readNewsFile(data) : data;
+    return api("news/" + action, body);
+  });
+  if (!result) return;
+  if (dialog !== newsManager) dialog.close();
+  await loadNews(feedback + "“" + data.name + "”");
+}
+
+async function editNews(name) {
+  const page = await newsRequest(newsManager, () => api("news?name=" + encodeURIComponent(name)));
+  if (!page) return;
+  $("news-name").textContent = name;
+  newsSource.value = page.html;
+  const crlf = page.html.includes("\r\n");
+  $("news-save").onclick = () => {
+    const text = newsSource.value;
+    const html = crlf ? text.replaceAll("\n", "\r\n") : text;
+    changeNews(newsEditor, "edit", { name, html }, "已保存");
+  };
+  message("news-edit-error");
+  newsEditor.showModal();
+}
+
+function previewNews(preview) {
+  newsSource.hidden = preview;
+  newsPreview.hidden = !preview;
+  newsToggle.setAttribute("aria-pressed", String(preview));
+  newsToggle.replaceChildren(icon(preview ? "edit" : "eye"), preview ? "返回编辑" : "预览");
+  if (preview) newsPreview.src = "/news-preview.html";
+  else newsPreview.removeAttribute("src");
+}
+
+newsPreview.onload = () => {
+  if (newsPreview.hidden) return;
+  // Only the fixed wrapper shares the panel origin. The draft stays in its isolated child.
+  const wrapper = newsPreview.contentDocument;
+  const frame = wrapper?.querySelector("iframe[sandbox]");
+  const base = wrapper?.querySelector("base");
+  if (!frame || frame.sandbox.length || !base) {
+    previewNews(false);
+    return message("news-edit-error", "无法加载新闻预览，请检查面板资源后重试。");
+  }
+  // A remote panel may have no route to a loopback-only gateway.
+  base.href = newsUrl($("news-name").textContent) ?? "about:blank";
+  frame.srcdoc = newsSource.value.replace(/^\uFEFF/, "");
+};
+newsToggle.onclick = () => {
+  message("news-edit-error");
+  previewNews(newsPreview.hidden);
+  if (!newsSource.hidden) newsSource.focus({ preventScroll: true });
+};
+
+async function readNewsFile(file) {
+  if (!/\.html?$/i.test(file.name)) throw new Error("只能上传 .html 或 .htm 文件。");
+  if (file.size > 1024 * 1024) throw new Error("新闻文件不能超过 1 MiB。");
+  try {
+    const html = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+    return { name: file.name, html };
+  } catch {
+    throw new Error("无法读取文件，请确认文件使用 UTF-8 编码。");
+  }
+}
+
+$("open-news").onclick = $("news-refresh").onclick = () => loadNews();
+$("news-upload").onclick = () => $("news-file").click();
+$("news-file").onchange = event => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (file) changeNews(newsManager, "upload", file, "已上传");
+};
+newsEditor.onclose = () => {
+  previewNews(false);
+  newsSource.value = "";
+};
 
 // Neither saved HTML nor clipboard markup enters the live document directly.
 // Rebuild the same small vocabulary the server permits for public notices.

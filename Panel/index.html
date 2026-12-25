@@ -31,6 +31,9 @@
     <symbol id="i-forest" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></symbol>
     <symbol id="i-dunes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 1 1 12 0c0 4 2 5 2 7H4c0-2 2-3 2-7Zm4 10a2.7 2.7 0 0 0 4 0M12 2v2"/></symbol>
+    <symbol id="i-news" viewBox="0 0 24 24"><path d="M6 20a3 3 0 0 1-3-3V4h15v13a3 3 0 0 0 3 3H6Zm15 0a2 2 0 0 0 2-2V8h-5M7 8h7M7 12h7M7 16h4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-5-2 2-2a5 5 0 1 1 7 7l-2 2M8 10l-2 2a5 5 0 1 0 7 7l2-2"/></symbol>
     <symbol id="i-bullets" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></symbol>
     <symbol id="i-numbers" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11M3 4l1-1v6m-1 0h3M2.5 15a2 2 0 0 1 4 0c0 2-4 3-4 5h4"/></symbol>
@@ -43,6 +46,7 @@
       </div>
       <span class="system" id="admin-scope">管理控制台</span>
       <div class="grow"></div>
+      <button id="open-news" title="News! 管理" aria-label="News! 管理" disabled><svg class="icon"><use href="#i-news"/></svg><span>News! 管理</span></button>
       <button id="open-notice" title="管理应用中心通知" aria-label="管理应用中心通知" disabled><svg class="icon"><use href="#i-bell"/></svg><span>通知管理</span></button>
       <a id="dashboard" class="flex" target="_blank" rel="noopener noreferrer" hidden>应用中心<svg class="icon"><use href="#i-open"/></svg></a>
       <span id="connection" role="status">连接中</span>
@@ -237,6 +241,59 @@
         <button type="button" data-close>取消</button><button type="submit" class="primary" id="save">保存</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="news-manager" aria-labelledby="news-heading">
+    <div class="modal-title flex">
+      <h2 id="news-heading">News! 管理</h2>
+      <span class="grow" id="news-count"></span>
+      <button class="icon-btn" id="news-refresh" title="刷新新闻列表" aria-label="刷新新闻列表"><svg class="icon"><use href="#i-refresh"/></svg></button>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="flex news-upload">
+        <div class="grow">
+          <p>仅支持 UTF-8 编码的 .html、.htm 文件，最大 1 MiB。</p>
+          <p>上传后立即公开，应用中心显示最新 12 条。</p>
+        </div>
+        <input type="file" id="news-file" accept=".html,.htm" hidden>
+        <button class="primary" id="news-upload"><svg class="icon"><use href="#i-upload"/></svg>上传新闻</button>
+      </div>
+      <p id="news-status" role="status" hidden></p>
+      <p id="news-error" class="alert" role="alert" hidden></p>
+      <div id="news-empty" class="empty" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-news"/></svg>
+        <h2>暂无新闻</h2>
+        <p>上传后，文件名去掉扩展名就是新闻标题。</p>
+      </div>
+      <ul id="news-list" aria-label="新闻文件" hidden></ul>
+      <div class="flex" id="news-location" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>保存目录
+        <code id="news-directory"></code>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="news-editor" aria-labelledby="news-edit-heading">
+    <div class="modal-title flex">
+      <h2 id="news-edit-heading">编辑新闻</h2>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div class="flex news-toolbar">
+          <bdi id="news-name" class="grow"></bdi>
+          <button type="button" id="news-preview-toggle" aria-pressed="false" aria-controls="news-html news-preview">
+            <svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>预览
+          </button>
+        </div>
+        <textarea id="news-html" class="mono" aria-label="HTML 源码" spellcheck="false" autocapitalize="off" autofocus></textarea>
+        <iframe id="news-preview" title="新闻预览" sandbox="allow-same-origin" referrerpolicy="no-referrer" hidden></iframe>
+      </div>
+      <p id="news-edit-error" class="alert" role="alert" hidden></p>
+    </div>
+    <div class="modal-foot flex">
+      <p class="grow">保存后立即更新公开页面。</p>
+      <button data-close>取消</button><button class="primary" id="news-save">保存</button>
+    </div>
   </dialog>
   <dialog id="notice-editor" aria-labelledby="notice-heading">
     <div class="modal-title flex">

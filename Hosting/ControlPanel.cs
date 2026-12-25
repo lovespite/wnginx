@@ -9,11 +9,12 @@ using Microsoft.AspNetCore.Http.Features;
 namespace Wnginx;
 
 internal sealed class ControlPanel(Settings settings, Services services, LoginTask login, byte[] credential,
-    NoticeStore notices, bool allowRemoteAdmin)
+    NoticeStore notices, News news, bool allowRemoteAdmin)
 {
     private static readonly Dictionary<string, WebAsset> Assets = new(StringComparer.Ordinal)
     {
         ["/"] = new("Panel/index.html", "text/html; charset=utf-8"),
+        ["/news-preview.html"] = new("Panel/news-preview.html", "text/html; charset=utf-8"),
         ["/app.css"] = new("Panel/app.css", "text/css; charset=utf-8"),
         ["/app.js"] = new("Panel/app.js", "text/javascript; charset=utf-8")
     };
@@ -90,6 +91,15 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         }
         if (Assets.TryGetValue(path, out var asset))
         {
+            if (path == "/news-preview.html")
+            {
+                // Only this static wrapper can host the sandboxed draft. Resolve its assets on the gateway.
+                var host = settings.Address;
+                if (host == "0.0.0.0" && context.Connection.LocalIpAddress is { } local)
+                    host = IPAddress.IsLoopback(local) ? "127.0.0.1" : local.ToString();
+                response.Headers.ContentSecurityPolicy = $"{News.ContentPolicy}; frame-src 'self'; frame-ancestors 'self'; " +
+                    $"base-uri about: http://{host}:{settings.Port}{News.Prefix}";
+            }
             await asset.ServeAsync(context);
             return;
         }
@@ -97,7 +107,9 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         try
         {
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
-                feature.MaxRequestBodySize = 1536 * 1024;
+                // One byte of HTML can take six bytes when JSON-escaped.
+                feature.MaxRequestBodySize = path is "/api/news/upload" or "/api/news/edit"
+                    ? 6 * News.MaxBytes + 4096 : 1536 * 1024;
             await ApiAsync(context, path);
         }
         catch (Exception e) when (!response.HasStarted && !context.RequestAborted.IsCancellationRequested)
@@ -135,6 +147,15 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
                     AppJson.Default.PanelState, null, ct);
             else if (notice != null)
                 await response.WriteAsJsonAsync(notice.Current, AppJson.Default.Notice, null, ct);
+            else if (path == "/api/news")
+            {
+                if (request.Query.TryGetValue("name", out var name))
+                {
+                    if (name.Count != 1) throw new ArgumentException("请选择一个新闻文件。");
+                    await response.WriteAsJsonAsync(news.Read(name.ToString()), AppJson.Default.NewsPage, null, ct);
+                }
+                else await response.WriteAsJsonAsync(news.Listing(), AppJson.Default.NewsListing, null, ct);
+            }
             else if (isAction && parts[4] == "logs")
                 await response.WriteAsJsonAsync(services.Logs(parts[3]), AppJson.Default.LogView, null, ct);
             else response.StatusCode = 404;
@@ -149,6 +170,10 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             return;
         }
         if (path == "/api/services") services.Save(await ReadAsync(request, AppJson.Default.ServiceConfig));
+        else if (path is "/api/news/upload" or "/api/news/edit")
+            news.Save(await ReadAsync(request, AppJson.Default.NewsPage), upload: path == "/api/news/upload");
+        else if (path == "/api/news/delete")
+            news.Delete((await ReadAsync(request, AppJson.Default.NewsDelete)).Name);
         else if (notice != null)
         {
             var saved = notice.Save(await ReadAsync(request, AppJson.Default.Notice));

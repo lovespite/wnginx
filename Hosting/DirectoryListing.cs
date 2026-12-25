@@ -9,7 +9,7 @@ internal static partial class StaticSite
 {
     // Check the same long path as for static files (including 8.3 aliases).
     // Keep the directory open without delete sharing while enumerating it.
-    private static SafeFileHandle? OpenDirectory(string path)
+    internal static SafeFileHandle? OpenDirectory(string path)
     {
         const uint listDirectory = 0x1, readAttributes = 0x80, backupSemantics = 0x02000000;
         path = Path.TrimEndingDirectorySeparator(path);

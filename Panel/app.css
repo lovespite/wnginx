@@ -71,9 +71,9 @@ button.danger { background: var(--red); border-color: var(--red); color: white }
 .topbar .wrap { height: 71px }
 .brand { font: 700 21px/1 "Segoe UI", sans-serif; letter-spacing: -.7px }
 .system { margin-left: 9px; padding-left: 19px; border-left: 1px solid var(--line); color: var(--muted) }
-#dashboard { gap: 6px; margin-right: 12px; padding-right: 20px; border-right: 1px solid var(--line); font-weight: 600 }
+#dashboard { gap: 6px; margin-right: 12px; padding-right: 20px; border-right: 1px solid var(--line); font-weight: 600; white-space: nowrap }
 #dashboard .icon { width: 15px }
-#open-notice { color: var(--accent); border: 0; font-weight: 600 }
+#open-notice, #open-news { color: var(--accent); border: 0; font-weight: 600 }
 #connection, .status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); white-space: nowrap; font-size: 13px }
 #connection::before, .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #9cabad }
 #connection.live::before, .status.live::before { background: #19986b }
@@ -213,6 +213,30 @@ form p { font-size: 13px }
 #presets button { font-size: 12px; padding: 3px; gap: 4px; display: grid; grid-template-columns: minmax(0, 1fr); color: var(--muted) }
 #presets button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600 }
 #presets img { width: 100%; aspect-ratio: 2.5; object-fit: cover; border-radius: 5px }
+#news-manager { width: min(680px, 94%) }
+#news-manager p, #news-editor p, #news-count { font-size: 13px }
+#news-count, #news-location, #news-list small { color: var(--muted) }
+#news-status { color: var(--accent) }
+#news-status, #news-name, #news-directory { overflow-wrap: anywhere }
+#news-location { display: grid; grid-template-columns: auto auto minmax(0, 1fr); font-size: 12px; gap: 7px }
+#news-list, #news-empty { border: 1px solid var(--line); border-radius: 10px }
+#news-empty { padding: 38px 12px; background: #f9fbfb }
+#news-empty .icon { width: 32px; height: 32px; color: var(--accent); margin-bottom: 8px }
+#news-empty h2 { font-size: 16px; margin-bottom: 4px }
+#news-list { margin: 0; padding: 0; max-height: 49dvh; overflow: auto; overscroll-behavior: contain }
+#news-list li { padding: 12px 14px; gap: 12px }
+#news-list li + li { border-top: 1px solid var(--line) }
+#news-list li:hover { background: #f9fbfb }
+#news-list .grow { min-width: 0 }
+#news-list .route { font-weight: 600 }
+#news-list small { display: block; margin-top: 3px; font-size: 12px; font-variant-numeric: tabular-nums }
+#news-list .controls button { font-size: 13px; padding: 8px }
+#news-editor { width: min(780px, 94%) }
+.news-toolbar { margin-bottom: 8px; font-weight: 500 }
+#news-preview-toggle { color: var(--accent); font-size: 13px; padding: 6px 10px }
+#news-html, #news-preview { display: block; width: 100%; height: 48dvh }
+#news-html { line-height: 1.65; tab-size: 2 }
+#news-preview { border: 1px solid var(--line); border-radius: 8px; background: white }
 #notice-editor { width: min(670px, 94%) }
 #notice-editor .modal-title { position: sticky; top: 0; z-index: 1 }
 #notice-types .edited::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent) }
@@ -272,17 +296,21 @@ main > .alert { margin-bottom: 18px }
   .controls button { padding: 10px }
   .toolbar { padding-inline: 16px }
 }
+@media (max-width: 840px) {
+  .topbar .wrap { gap: 6px }
+  #open-notice, #open-news { padding-inline: 6px }
+  #dashboard { margin-right: 0; padding-right: 10px }
+}
 @media (max-width: 770px) {
+  .system { display: none }
   .listener { flex-wrap: wrap }
   .actions { flex: none }
 }
 @media (max-width: 620px) {
   footer { flex-direction: column; text-align: center }
   .topbar .wrap { height: 60px }
-  .system { display: none }
-  #open-notice { padding-inline: 6px }
-  #open-notice span { display: none }
-  #dashboard { margin-right: 0; padding-right: 10px; font-size: 13px }
+  #open-notice span, #open-news span { display: none }
+  #dashboard { font-size: 13px }
   #connection { font-size: 0; gap: 0 }
   .heading { margin: 22px 0 18px; gap: 16px; align-items: stretch; flex-direction: column }
   .actions button { flex: 1; padding-inline: 10px }
@@ -301,6 +329,10 @@ main > .alert { margin-bottom: 18px }
   #restart-note { width: 100% }
   .modal-title, .modal-body, .modal-foot { padding: 15px 16px }
   .modal-foot button { padding-inline: 14px }
+  .news-upload { align-items: start; flex-direction: column }
+  #news-list li { padding: 10px; gap: 4px }
+  #news-list .controls span { display: none }
+  #news-editor .modal-foot { flex-wrap: wrap }
   #notice-footer { gap: 6px; flex-wrap: wrap }
   #notice-footer button { padding-inline: 9px; font-size: 13px }
   #format { gap: 1px; padding: 5px }
@@ -308,8 +340,12 @@ main > .alert { margin-bottom: 18px }
   #format span { margin-inline: 2px }
   #notice-error { margin-inline: 15px }
 }
-@media (max-width: 360px) {
+@media (max-width: 380px) {
   .topbar .wrap { gap: 4px }
   #dashboard { padding-right: 4px }
+}
+@media (max-width: 360px) {
+  .brand { gap: 5px; font-size: 17px }
+  .brand svg { width: 28px }
   #notice-footer .grow { display: none }
 }

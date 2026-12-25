@@ -161,7 +161,7 @@ internal static partial class StaticSite
 
     // Check the handle we actually serve, including after a directory was swapped or a
     // short (8.3) alias was used. Reopening by name would reintroduce a race.
-    private static unsafe bool MatchesOpenedPath(SafeFileHandle handle, string expected)
+    internal static unsafe bool MatchesOpenedPath(SafeFileHandle handle, string expected)
     {
         var buffer = new char[expected.Length + 5]; // \\?\ + drive path + NUL
         fixed (char* output = buffer)

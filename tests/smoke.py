@@ -194,7 +194,11 @@ def suite(folder: Path, upstream: int):
         assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
         assert admin("GET", "/api/state")["services"] == []
         print("PASS panel Basic Auth, host/origin controls and separate listeners")
-        check_news(news, request)
+        assert request("GET", "/api/news")[0] == 404
+        assert call(panel, "GET", "/api/news")[0] == 401
+        assert call(panel, "POST", "/api/news/upload", {**auth, "X-Wnginx": ""}, b"{}")[0] == 403
+        assert call(panel, "POST", "/api/news/delete", {**auth, "Origin": f"http://{LOCAL}:{public}"}, b"{}")[0] == 403
+        check_news(news, request, admin)
         check_unconfigured_login(request)
         check_dashboard(folder, admin, request, upstream, public, panel, panel_request)
         print("PASS application dashboard, metadata isolation, availability and 307 direct routes")
@@ -300,6 +304,7 @@ def suite(folder: Path, upstream: int):
 
     process, start = run("--login", news_env=env_news)
     try:
+        assert Path(admin("GET", "/api/news")["directory"]) == env_news
         assert read_news(request) == [{"title": "env", "href": "/_wnginx/news/env.html"}]
         assert request("GET", "/_wnginx/news/env.html")[2] == b"<h1>Environment</h1>"
         assert "Basic Auth" not in start
@@ -330,6 +335,11 @@ def suite(folder: Path, upstream: int):
     process, _ = run(remote_admin="invalid")
     try:
         assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
+        default_news = Path(cli[-1]) / "news"
+        admin("POST", "/api/news/upload", {"name": "hello.html", "html": "<p>Hello</p>"})
+        assert (default_news / "hello.html").read_bytes() == b"<p>Hello</p>"
+        assert read_news(request) == [{"title": "hello", "href": "/_wnginx/news/hello.html"}]
+        print("PASS News! defaults to the data directory's news folder")
         recent, past = json.loads(request("GET", "/_wnginx/apps.json")[2])
         assert recent["heat"] == 3 and past["heat"] == 0 and past["visits"] == 200
         assert recent["href"] == "/node2/sub/" and past["href"] == "/node2"

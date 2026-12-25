@@ -1,4 +1,5 @@
 """Exercise frontend updates only on a disposable copy of the published application."""
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 import shutil
@@ -64,8 +65,40 @@ def check_web_assets(install, call, public, panel, auth):
     check_footer(panel, "/", "前端 v9.8.7")
     art = "/_wnginx/art/summit.svg"
     assert fetch(public, art, "image/svg+xml") == fetch(panel, art, "image/svg+xml")
-    for path in ("/app.js", "/app.css", art):
+    preview = "/news-preview.html"
+    for path in ("/app.js", "/app.css", art, preview):
         assert call(panel, "GET", path)[0] == 401
     assert call(public, "GET", "/_wnginx/app.js")[0] == 404
     assert call(panel, "GET", "/_wnginx/dashboard.js", auth)[0] == 404
     print("PASS independent frontend/backend versions, live updates, missing assets and route isolation")
+
+    assert call(public, "GET", preview)[0] == 404
+    assert call(public, "GET", "/_wnginx" + preview)[0] == 404
+    assert call(panel, "POST", preview, auth)[0] == 405
+    shell = fetch(panel, preview, "text/html").decode("utf-8")
+    frames = []
+
+    class PreviewParser(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == "iframe":
+                frames.append(dict(attrs))
+
+    parser = PreviewParser()
+    parser.feed(shell)
+    parser.close()
+    frame, = frames
+    assert "sandbox" in frame and not frame["sandbox"], frame
+    assert not frame.get("src") and not frame.get("srcdoc"), frame
+
+    def policy(path):
+        csp = call(panel, "GET", path, auth)[1]["Content-Security-Policy"]
+        return {key: set(values) for key, *values in (d.split() for d in csp.split(";") if d.strip())}
+
+    csp = policy(preview)
+    assert "'unsafe-inline'" in csp["style-src"] and csp["frame-ancestors"] == csp["frame-src"] == {"'self'"}, csp
+    assert f"http://127.0.0.1:{public}/_wnginx/news/" in csp["base-uri"], csp
+    assert csp.get("script-src", csp.get("default-src")) == csp["form-action"] == {"'none'"}, csp
+    main = policy("/")
+    assert main["script-src"] == main["style-src"] == main["form-action"] == {"'self'"}, main
+    assert main["frame-ancestors"] == {"'none'"}, main
+    print("PASS admin-only News! preview shell, sandbox and isolated content security policies")

@@ -24,6 +24,7 @@ settings.json
 services.json
 services.json.*.bak
 card-images/
+news/
 notice.json
 notice-popup.json
 traffic.json
