@@ -16,6 +16,7 @@
     <WebAsset Include="Panel/index.html;Panel/news-preview.html;Panel/app.css;Panel/app.js" />
     <WebAsset Include="Dashboard/index.html;Dashboard/dashboard.css;Dashboard/dashboard.js;Dashboard/mark.svg;Dashboard/art/*.svg" />
     <WebAsset Include="Dashboard/credentials.js;Dashboard/vendor/forge.min.js;Dashboard/vendor/forge.LICENSE" />
+    <WebAsset Include="docs/developer-guide.html" />
     <Content Include="@(WebAsset)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
 </Project>

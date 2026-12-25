@@ -33,6 +33,8 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
         Add("credentials.js", "text/javascript; charset=utf-8");
         Add("vendor/forge.min.js", "text/javascript; charset=utf-8");
         Add("mark.svg", "image/svg+xml");
+        const string guide = "docs/developer-guide.html";
+        assets[Base + "/" + guide] = new(guide, "text/html; charset=utf-8", useNonce: true);
         foreach (var key in Presets.Keys) Add($"art/{key}.svg", "image/svg+xml");
         return assets;
     }

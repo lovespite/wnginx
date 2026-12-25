@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 def stage_install(exe: Path, install: Path):
     install.mkdir()
     shutil.copy2(exe, install)
-    for folder in ("Dashboard", "Panel"):
+    for folder in ("Dashboard", "Panel", "docs"):
         shutil.copytree(exe.parent / folder, install / folder)
     return install / exe.name
 
@@ -32,6 +32,8 @@ def check_web_assets(install, call, public, panel, auth):
         assert frontend in footer and f"后端 v{backend}" in footer and "{{" not in footer, footer
         assert "Wnginx" in footer and "©Lovespite" in footer, footer
         assert "Powered by" in footer and 'href="mailto:ruan_xudong@wuxiapptec.com"' in footer, footer
+        if port == public:
+            assert 'href="/_wnginx/docs/developer-guide.html">Wnginx 应用开发手册📕</a>' in footer, footer
 
     for port, base, folder, stem, new_version in (
         (public, "/_wnginx/", "Dashboard", "dashboard", "前端 v8.7.6"),
@@ -63,6 +65,28 @@ def check_web_assets(install, call, public, panel, auth):
 
     check_footer(public, "/", "前端 v8.7.6")
     check_footer(panel, "/", "前端 v9.8.7")
+    guide = "/_wnginx/docs/developer-guide.html"
+    source = (install / "docs" / "developer-guide.html").read_bytes()
+    nonces = set()
+    for _ in range(2):
+        status, meta, content = call(public, "GET", guide)
+        assert status == 200 and meta.get_content_type() == "text/html"
+        assert meta["Cache-Control"] == "no-store" and meta["X-Content-Type-Options"] == "nosniff"
+        policy = meta["Content-Security-Policy"]
+        nonce = re.search(r"script-src 'nonce-([^']+)'", policy)[1]
+        assert f"style-src 'nonce-{nonce}'" in policy and "'unsafe-inline'" not in policy
+        assert f'<script nonce="{nonce}">'.encode() in content and f'<style nonce="{nonce}">'.encode() in content
+        assert content == source.replace(b"{{nonce}}", nonce.encode())
+        nonces.add(nonce)
+    assert len(nonces) == 2
+    status, meta, body = call(public, "HEAD", guide)
+    assert status == 200 and not body and int(meta["Content-Length"]) == len(content)
+    assert call(public, "POST", guide)[0] == 405
+    assert call(panel, "GET", guide, auth)[0] == 404
+    (install / "docs" / "private.html").write_bytes(b"unlisted")
+    assert call(public, "GET", "/_wnginx/docs/private.html")[0] == 404
+    assert "script-src 'self'" in call(public, "GET", "/")[1]["Content-Security-Policy"]
+    print("PASS public developer guide, nonce policy, method checks and asset isolation")
     art = "/_wnginx/art/summit.svg"
     assert fetch(public, art, "image/svg+xml") == fetch(panel, art, "image/svg+xml")
     preview = "/news-preview.html"

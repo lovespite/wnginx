@@ -1,9 +1,10 @@
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Wnginx;
 
 // Only construct these from the fixed asset lists, never from a request path.
-internal sealed class WebAsset(string relativePath, string contentType)
+internal sealed class WebAsset(string relativePath, string contentType, bool useNonce = false)
 {
     public async Task ServeAsync(HttpContext context)
     {
@@ -25,6 +26,14 @@ internal sealed class WebAsset(string relativePath, string contentType)
                 var html = (await reader.ReadToEndAsync(context.RequestAborted))
                     .Replace("{{backendVersion}}", ProductInfo.BackendVersion)
                     .Replace("{{supportEmail}}", ProductInfo.SupportEmail);
+                if (useNonce)
+                {
+                    // The offline guide carries its own style and script. Authorize only those two blocks.
+                    var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+                    html = html.Replace("{{nonce}}", nonce);
+                    response.Headers.ContentSecurityPolicy =
+                        $"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+                }
                 response.ContentLength = Encoding.UTF8.GetByteCount(html);
                 if (!head) await response.WriteAsync(html, context.RequestAborted);
             }
@@ -38,7 +47,7 @@ internal sealed class WebAsset(string relativePath, string contentType)
         {
             // The frontend may be in the middle of an independent deployment.
             response.StatusCode = 503;
-            const string message = "前端资源暂不可用。请检查 Wnginx.exe 同级的 Dashboard 和 Panel 目录后刷新。";
+            const string message = "前端资源暂不可用。请检查 Wnginx.exe 同级的 Dashboard、Panel 和 docs 目录后刷新。";
             response.ContentType = "text/plain; charset=utf-8";
             response.ContentLength = Encoding.UTF8.GetByteCount(message);
             if (!head) await response.WriteAsync(message, context.RequestAborted);

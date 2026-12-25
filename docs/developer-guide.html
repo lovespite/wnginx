@@ -1,0 +1,1142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Wnginx 应用与服务开发手册，含子路径代理、静态 SPA、身份传递、认证边界、框架配置及可运行的前后端示例。">
+<title>应用与服务开发手册 · Wnginx 1.5.0</title>
+<style nonce="{{nonce}}">
+:root {
+  --ink: #162f31;
+  --body: #30494d;
+  --sub: #536e70;
+  --green: #0c695a;
+  --line: #dce6e4;
+  --mist: #f4f8f7;
+  --mint: #e5f4ef;
+  --mono: "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace;
+  --bar: 66px;
+}
+* { box-sizing: border-box }
+html { scroll-padding-top: calc(var(--bar) + 20px) }
+body {
+  margin: 0; color: var(--body); background: white; overflow-wrap: anywhere;
+  font: 16px/1.85 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+}
+a { color: var(--green); text-underline-offset: .22em; text-decoration-color: #88b5ab }
+a:hover { text-decoration-color: currentColor }
+a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible {
+  outline: 3px solid #15806b; outline-offset: 3px;
+}
+button, input { color: inherit; font: inherit }
+button, summary { cursor: pointer }
+button { background: none; border: 0 }
+svg { flex: none; vertical-align: middle }
+strong, h1, h2, h3, h4, th { color: var(--ink) }
+p, ul, ol { margin: .7em 0 }
+ul, ol { padding-left: 1.45em }
+li + li { margin-top: .45em }
+li::marker { color: var(--green); font-weight: 600 }
+code, kbd, pre { font-family: var(--mono) }
+code { font-size: .91em; color: #135d56; background: #eef5f3; padding: .1em .28em; border-radius: 4px }
+a code { color: inherit }
+.skip { position: fixed; top: -100px; left: 12px; z-index: 5; background: white; padding: 8px 14px }
+.skip:focus { top: 8px }
+.bar { position: sticky; top: 0; z-index: 3; background: white; border-bottom: 1px solid var(--line) }
+.tools, .layout { max-width: 1280px; margin: auto; padding-inline: clamp(20px, 4vw, 60px) }
+.tools, .brand, .buttons, .buttons > * { display: flex; align-items: center }
+.tools { height: var(--bar); gap: 16px }
+.brand { gap: 9px; color: var(--ink); text-decoration: none; font: 700 22px "Segoe UI", sans-serif; letter-spacing: -.7px }
+.version { color: var(--green); background: var(--mint); font: 600 12px/1.7 var(--mono); padding: 0 7px; border-radius: 5px }
+.buttons { gap: 6px; margin-left: auto; font-size: 14px }
+.buttons > * { padding: 5px 10px; gap: 7px; border-radius: 6px; text-decoration: none; color: var(--body) }
+.buttons > :hover { background: var(--mist); color: var(--green) }
+.buttons .find { min-width: 213px; margin-right: 12px; background: var(--mist); border: 1px solid var(--line); color: var(--sub) }
+kbd { margin-left: auto; font-size: 12px; line-height: 1.5; background: white; border: 1px solid var(--line); border-radius: 4px; padding-inline: 6px }
+.layout { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: clamp(34px, 5vw, 76px) }
+aside {
+  align-self: start; position: sticky; top: calc(var(--bar) + 1px);
+  max-height: calc(100vh - var(--bar) - 2px); overflow: auto; scrollbar-width: thin;
+  padding: 24px 22px 40px 0; border-right: 1px solid var(--line);
+}
+aside summary { display: none }
+nav > b { display: block; color: var(--sub); font-size: 12px; letter-spacing: .12em; margin: 22px 0 7px 10px }
+nav > b:first-child { margin-top: 10px }
+nav a { display: flex; align-items: baseline; gap: 11px; padding: 7px 10px; border-radius: 6px; text-decoration: none; color: #3d5458; font-size: 14px }
+nav a span { color: #607e7b; font: 13px var(--mono) }
+nav a:hover { background: var(--mist) }
+nav a[aria-current] { background: var(--mint); color: #07594c; font-weight: 600 }
+nav a[aria-current] span { color: var(--green) }
+nav .back { margin-top: 24px; border-top: 1px solid var(--line); border-radius: 0; padding-top: 14px }
+main { min-width: 0; max-width: 870px; padding: 42px 0 70px }
+h1 { font-size: clamp(30px, 3.4vw, 44px); letter-spacing: -.035em; line-height: 1.35; margin: 0 }
+.lead { font-size: 17px; color: var(--sub); margin: 12px 0 24px }
+.map { background: #f4faf8; border: 1px solid #cfe4dd; border-radius: 12px; padding: 18px 24px }
+.map-row { display: grid; grid-template-columns: 1fr 25px 1fr 25px 1.12fr; gap: 9px; align-items: center }
+.map-row + .map-row { margin-top: 11px }
+.map-row b { font-size: 13px; font-weight: 500; color: var(--sub) }
+.map-row span { font: 600 15px/1.65 var(--mono); color: #095b4d }
+.map-row i { color: #529987; font-style: normal }
+.map-row i::before { content: "→" }
+.map-row .end { color: var(--ink) }
+.map p { border-top: 1px solid #d4e7df; margin: 15px 0 0; padding-top: 12px; font-size: 14px }
+section { margin-top: 44px; border-top: 1px solid var(--line); padding-top: 32px }
+main > section:first-of-type { margin-top: 32px; border: none; padding-top: 0 }
+h2, h3 { line-height: 1.48; letter-spacing: -.018em; position: relative }
+h2 { font-size: 27px; margin: 0 0 14px }
+h2 small { font: 500 19px var(--mono); color: var(--green); margin-right: 14px; vertical-align: .08em }
+h3 { font-size: 20px; margin: 32px 0 10px }
+h4 { font-size: 16px; margin: 22px 0 4px }
+.anchor { opacity: 0; position: absolute; left: -1.1em; padding-right: .3em; text-decoration: none; font-weight: 400; font-size: .85em }
+:is(h2, h3):hover .anchor, .anchor:focus { opacity: 1 }
+.note, .warning { padding: 13px 18px; margin: 18px 0; border-left: 3px solid #2d917b; background: #f1f9f6; font-size: 15px }
+.warning { border-color: #c68122; background: #fffaee; color: #604a28 }
+.warning strong { color: #754509 }
+.note code, .warning code { background: #ffffffa6 }
+.table { overflow-x: auto; border: 1px solid var(--line); border-radius: 9px; margin: 16px 0 }
+table { width: 100%; border-spacing: 0; font-size: 15px; line-height: 1.7 }
+th, td { padding: 11px 14px; text-align: left; vertical-align: top }
+th { background: var(--mist); font-weight: 600; font-size: 14px; white-space: nowrap }
+td { border-top: 1px solid var(--line) }
+td:first-child { min-width: 8em }
+tbody tr:hover { background: #fcfdfd }
+figure { margin: 16px 0 20px; border-radius: 9px; overflow: hidden; background: #122c31; color: #f0f7f7 }
+figcaption { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #bfe5db; background: #1c3b40; font: 14px/1.5 var(--mono); padding: 10px 18px }
+figcaption button { padding: 1px 7px; border: 1px solid #658183; border-radius: 5px; font-size: 12px; color: white; flex: none }
+figcaption button:hover { background: #30565b }
+pre { overflow: auto; padding: 16px 19px 18px; margin: 0; font-size: 14px; line-height: 1.7; tab-size: 2 }
+pre code { color: inherit; background: none; padding: 0; font-size: inherit }
+.refs, footer { font-size: 14px; color: var(--sub) }
+.jump { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px }
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); margin-top: 38px; padding-block: 20px }
+dialog { border: 0; border-radius: 12px; width: min(610px, 94vw); padding: 18px; color: var(--body); margin: 10vh auto; max-height: 80vh }
+dialog::backdrop { background: #10272780 }
+dialog form { display: flex; align-items: center; gap: 12px }
+dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; flex: 1 }
+#results { overflow-y: auto; max-height: 60vh; margin-top: 10px }
+#results a { display: block; text-decoration: none; font-weight: 600; padding: 10px; border-radius: 6px }
+#results a:hover, #results a:focus { background: var(--mint); outline-offset: -3px }
+#results span { display: block; font: 14px/1.65 "Microsoft YaHei UI", sans-serif; color: var(--sub) }
+[hidden] { display: none !important }
+@media (max-width: 900px) {
+  :root { --bar: 56px }
+  .layout { display: block }
+  .tools, .layout { padding-inline: 5% }
+  aside { position: static; padding: 9px 0; border: 0; border-bottom: 1px solid var(--line); max-height: none }
+  aside summary { display: list-item; color: var(--green); font-weight: 600; font-size: 15px }
+  nav a { padding: 6px 10px }
+  main { padding-top: 25px }
+  .buttons .find { min-width: auto; margin: 0; background: none; border: 0 }
+  .buttons kbd { display: none }
+  .anchor { left: -.85em }
+}
+@media screen and (max-width: 650px) {
+  body { font-size: 15px }
+  .tools { gap: 9px }
+  .buttons { gap: 1px }
+  .buttons > * { padding: 7px }
+  .buttons span { display: none }
+  .brand { font-size: 19px }
+  .brand svg { width: 28px }
+  .lead { font-size: 15px }
+  .map { padding: 13px 14px }
+  .map-row { display: block }
+  .map-row:first-child { display: none }
+  .map-row span { font-size: 14px }
+  .map-row .end { display: block }
+  .map-row i:last-of-type::before { content: "" }
+  .map-row .end::before { content: "↳ "; color: var(--green) }
+  h2 { font-size: 23px }
+  h2 small { font-size: 16px; margin-right: 8px }
+  h3 { font-size: 18px }
+  section { margin-top: 32px; padding-top: 24px }
+  table { font-size: 14px }
+  .wide { min-width: 555px }
+  .wide.labeled { min-width: 0 }
+  .labeled thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  .labeled, .labeled tbody, .labeled tr, .labeled td { display: block }
+  .labeled td { border: 0; padding: 5px 12px }
+  .labeled td:first-child { padding-block: 9px; background: var(--mist); font-weight: 600 }
+  .labeled td:not(:first-child)::before { content: attr(data-field); display: block; color: var(--sub); font-size: 12px }
+  .labeled td:last-child { padding-bottom: 12px }
+  .labeled tr + tr { border-top: 1px solid var(--line) }
+  th, td { padding: 9px 10px }
+  td:first-child { min-width: 6em }
+  pre, figcaption { font-size: 13px; padding-inline: 13px }
+}
+@media print {
+  @page { margin: 16mm }
+  body { font-size: 10pt; color: #111 }
+  .bar, .skip, aside, dialog, .anchor, button, footer { display: none !important }
+  .layout, main { display: block; padding: 0; margin: 0; max-width: none }
+  section { margin-top: 18pt; padding-top: 12pt }
+  h1 { font-size: 22pt }
+  h2 { font-size: 17pt }
+  h3 { font-size: 13pt; margin-top: 15pt }
+  h2, h3, h4, figcaption, thead { break-after: avoid }
+  tr, .map, .note, .warning { break-inside: avoid }
+  .table, figure, pre { overflow: visible; border-radius: 0 }
+  figure { border: 1px solid #bacac7 }
+  pre, figure, figcaption { background: white; color: #132527; font-size: 9pt; white-space: pre-wrap }
+  figcaption { padding-bottom: 0 }
+  table, th, .lead, .note, .warning { font-size: 10pt }
+  td, th { padding: 5pt }
+}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="bar">
+  <div class="tools">
+    <a class="brand" href="#top" aria-label="Wnginx 手册首页">
+      <svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="#11695c"/>
+        <path d="m7 11 5.5 15L18 12l5.5 14L29 11" stroke="#fff" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+        <circle cx="29" cy="11" r="2.1" fill="#a6f5c5"/>
+      </svg>Wnginx
+    </a>
+    <span class="version">v1.5.0</span>
+    <div class="buttons">
+      <button class="find" id="find" type="button" aria-label="搜索手册" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <span>搜索手册</span><kbd>Ctrl K</kbd>
+      </button>
+      <button id="print" type="button" aria-label="打印手册" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg>
+        <span>打印</span>
+      </button>
+      <a href="../README.md" aria-label="打开仓库 README">
+        <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><path d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1Zm0 0v14"/></svg>
+        <span>README</span>
+      </a>
+    </div>
+  </div>
+</header>
+<div class="layout">
+<aside>
+  <details open id="contents">
+    <summary>手册目录</summary>
+    <nav aria-label="章节">
+      <b>开始接入</b>
+      <a href="#start"><span>01</span>选择部署方式</a>
+      <a href="#demo"><span>02</span>跑通前端与 API</a>
+      <b>网关行为</b>
+      <a href="#routing"><span>03</span>子路径与反向代理</a>
+      <a href="#http"><span>04</span>转发头与重定向</a>
+      <a href="#spa"><span>05</span>静态目录与 SPA</a>
+      <a href="#auth"><span>06</span>登录与网关校验</a>
+      <a href="#identity"><span>07</span>传递身份与授权</a>
+      <b>框架与发布</b>
+      <a href="#frontend"><span>08</span>前端与 SSR 框架</a>
+      <a href="#backend"><span>09</span>后端框架</a>
+      <a href="#deploy"><span>10</span>进程与 ZIP 部署</a>
+      <a href="#verify"><span>11</span>联调与故障排查</a>
+      <a class="back" href="#top">↑　返回页首</a>
+    </nav>
+  </details>
+</aside>
+<main id="main">
+  <h1>应用与服务开发手册</h1>
+  <p class="lead">在同一网关发布多个应用时，先确定浏览器使用的公开路径，再决定后端收到什么路径。下面用订单应用说明页面刷新和 API 请求怎样到达各自的服务。</p>
+  <div class="map" aria-label="订单应用的两条请求路径">
+    <div class="map-row"><b>浏览器请求</b><i></i><b>命中挂载</b><i></i><b>最终处理位置</b></div>
+    <div class="map-row"><span>/orders/42</span> <i></i> <span>/orders</span> <i></i> <span class="end">dist\index.html</span></div>
+    <div class="map-row"><span>/orders/api/me</span> <i></i> <span>/orders/api</span> <i></i> <span class="end">127.0.0.1:8890/me</span></div>
+    <p>第一行是找不到本地文件时的 HTML 导航。第二行要求有效会话，网关移除整个 API 前缀，再把账号写入上游请求头。<a href="#demo">查看完整示例</a></p>
+  </div>
+
+  <section id="start">
+    <h2><small>01</small>选择部署方式</h2>
+    <p>本手册按 Wnginx 1.5.0 的实现说明。网站入口默认监听 <code>0.0.0.0:8080</code>，本机浏览器用 <code>http://127.0.0.1:8080</code>。管理面板默认在 <code>http://127.0.0.1:9080/</code>，两者的认证相互独立。下文省略公开 URL 中相同的协议、主机和端口。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>应用现状</th><th>面板选择</th><th>应用要做的事</th></tr></thead>
+        <tbody>
+          <tr><td>构建后只有 HTML、JS、CSS 等文件</td><td>挂载目录或静态网站 ZIP</td><td>设置资源基路径。使用 History 路由时启用 <a href="#spa">SPA 回退</a>，API 另建挂载。</td></tr>
+          <tr><td>后端只注册 <code>/me</code></td><td>路径代理，开启移除前缀</td><td>浏览器请求 <code>/orders/api/me</code>。后端生成对外链接时补回公开前缀。</td></tr>
+          <tr><td>后端已注册 <code>/orders/api/me</code></td><td>路径代理，关闭移除前缀</td><td>让框架处理完整路径。需要无斜杠入口时关闭自动补尾斜杠。</td></tr>
+          <tr><td>只支持在网站根目录运行的第三方程序</td><td>端口跳转，客户端直连</td><td>确认客户端能访问独立 HTTP 端口，应用自行认证和授权。详见<a href="#direct">端口直达限制</a>。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>动态服务再按启动方式选择类型。已运行的本机 HTTP 服务选“接入已有端口”（<code>proxy</code>）。交给 Wnginx 启停的程序选 Node.js、Bun、Python 或本机程序（<code>node</code>、<code>bun</code>、<code>python</code>、<code>exe</code>）。两者的路径代理规则相同。静态目录使用 <code>static</code>，没有上游端口。</p>
+    <div class="warning"><strong>先划定访问范围。</strong> 新安装的网关默认对全部 IPv4 网卡监听。把仅监听回环地址的应用挂上去，也会通过网关对外提供服务。Wnginx 使用 HTTP/1，没有内置 TLS、负载均衡或程序沙箱。仅在可信环境接入可信代码，跨设备使用时配置可信 HTTPS 入口和防火墙。</div>
+    <p class="jump"><a href="#settings">查开关默认值</a><a href="#spa-table">查 SPA 判定表</a><a href="#login-check">查 302 / 401</a><a href="#frameworks">查框架配置</a><a href="#troubleshooting">按症状排查</a></p>
+  </section>
+
+  <section id="demo">
+    <h2><small>02</small>跑通前端与 API</h2>
+    <p>准备 Windows x64、解压完整的 Wnginx 发布包和已加入 PATH 的 Node.js 22。示例只用内置模块。前端公开，访客可以打开订单页面，只有登录后才能从 API 读取自己的账号。请把 API 脚本放在静态目录之外。</p>
+    <h3 id="demo-start">第一步　启动本机测试实例</h3>
+    <p>确认 8080、9080、8890 空闲。在解压目录打开 PowerShell，使用单独的数据目录。这里选择本机 Windows 账号验证，域环境可把第一行的值换成实际域名。登录需要账号密码。</p>
+    <figure>
+      <figcaption>PowerShell · 发布目录</figcaption>
+      <pre><code>$env:WNGINX_LDAP_DOMAIN = $env:COMPUTERNAME
+$env:WNGINX_ALLOW_REMOTE_ADMIN = "0"
+.\Wnginx.exe --data "$env:LOCALAPPDATA\WnginxOrdersDemo" --listen 127.0.0.1:8080 --admin-port 9080</code></pre>
+    </figure>
+    <p>首次启动时保存终端显示的 <code>admin</code> 随机密码，用它登录管理面板。应用中心登录使用 Windows 账号。测试结束可在此窗口按 Ctrl+C。</p>
+    <h3 id="demo-web">第二步　准备静态首页</h3>
+    <p>创建 <code>D:\sites\orders\dist</code>，将下列内容以 UTF-8 保存为 <code>index.html</code>。页面可从不同深度刷新，<code>&lt;base&gt;</code> 为相对链接和请求提供同一个起点。用浏览器经网关访问这个示例。</p>
+    <figure>
+      <figcaption>D:\sites\orders\dist\index.html</figcaption>
+      <pre><code id="demo-page">&lt;!doctype html&gt;
+&lt;html lang="zh-CN"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;base href="/orders/"&gt;
+  &lt;title&gt;订单应用&lt;/title&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;a href="./"&gt;首页&lt;/a&gt; · &lt;a href="42"&gt;订单 42&lt;/a&gt;
+  &lt;p id="status"&gt;正在读取账号…&lt;/p&gt;
+  &lt;a id="login" hidden&gt;登录后返回本页&lt;/a&gt;
+  &lt;script type="module"&gt;
+    const output = document.querySelector("#status");
+    const login = document.querySelector("#login");
+    try {
+      const res = await fetch("api/me", {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin", cache: "no-store", redirect: "error"
+      });
+      if (res.status === 401) {
+        output.textContent = "请先登录";
+        const next = location.pathname + location.search + location.hash;
+        login.href = "/_wnginx/?login=" + encodeURIComponent(next);
+        login.hidden = false;
+      } else {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const me = await res.json();
+        output.textContent = location.pathname + " · 当前账号 " + me.userName;
+      }
+    } catch (err) {
+      output.textContent = "读取失败，检查 API 挂载和网络。 " + err.message;
+    }
+  &lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre>
+    </figure>
+    <h3 id="demo-server">第三步　准备受保护的 API</h3>
+    <p>将脚本保存为 <code>D:\sites\orders\api.cjs</code>。约定唯一的身份来源是网关注入的 <code>X-User-Name</code>，值为 UTF-8 账号的标准 Base64。只接受一个值，解码失败就拒绝。这个接口只显示当前账号，读取具体订单前还要检查归属或角色。</p>
+    <figure>
+      <figcaption>D:\sites\orders\api.cjs · Node.js 22</figcaption>
+      <pre><code id="demo-api">const http = require("node:http");
+const { TextDecoder } = require("node:util");
+
+function gatewayUser(req) {
+  const values = req.headersDistinct["x-user-name"];
+  if (values?.length !== 1 || !values[0]) return null;
+  const bytes = Buffer.from(values[0], "base64");
+  if (bytes.toString("base64") !== values[0]) return null;
+  try {
+    const name = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (!name.trim() || name.length &gt; 256 || /[\x00-\x1f\x7f]/.test(name)) return null;
+    return name;
+  } catch {
+    return null;
+  }
+}
+
+http.createServer((req, res) =&gt; {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  if (req.method !== "GET" || req.url.split("?")[0] !== "/me") {
+    return res.writeHead(404).end('{"error":"unknown route"}');
+  }
+  const userName = gatewayUser(req);
+  if (!userName) return res.writeHead(403).end('{"error":"missing identity"}');
+  res.end(JSON.stringify({ userName }));
+}).listen(Number(process.env.PORT || 8890), "127.0.0.1");</code></pre>
+    </figure>
+    <div class="warning"><strong>信任前提。</strong> 示例固定监听回环地址，适用于本机进程都可信、且这个端口只有受保护代理入口的环境。Base64 格式检查只能发现格式错误。能直接请求 8890 的本机进程仍能自行提供头值。若无法约束访问来源，应由应用独立验证凭据。</div>
+    <h3 id="demo-config">第四步　在面板创建两个挂载</h3>
+    <p>在 <code>http://127.0.0.1:9080/</code> 中按下列两份配置分别选择“挂载目录”和“新建服务”。字段与<a href="#settings">面板开关</a>一一对应。路径按实际位置修改，保持自动启动。两段 JSON 也可分别作为管理接口的新建请求体。</p>
+    <figure>
+      <figcaption>前端 · 挂载目录</figcaption>
+      <pre><code id="config-page">{
+  "name": "订单前端",
+  "kind": "static",
+  "entry": "D:\\sites\\orders\\dist",
+  "prefix": "/orders",
+  "spa": true,
+  "directoryBrowsing": false,
+  "requireIdentity": false
+}</code></pre>
+    </figure>
+    <figure>
+      <figcaption>API · 新建服务 → Node.js</figcaption>
+      <pre><code id="config-api">{
+  "name": "订单 API",
+  "kind": "node",
+  "entry": "D:\\sites\\orders\\api.cjs",
+  "port": 8890,
+  "prefix": "/orders/api",
+  "routeMode": "path",
+  "stripPrefix": true,
+  "redirectSlash": false,
+  "rewriteLocation": true,
+  "requireIdentity": true,
+  "identityTransport": "header",
+  "identityParam": "X-User-Name",
+  "identityEncoding": "base64"
+}</code></pre>
+    </figure>
+    <p>自动化创建时向<strong>管理端口</strong>的 <code>POST /api/services</code> 每次提交一个对象。需管理面板 Basic Auth、<code>Content-Type: application/json</code> 和 <code>X-Wnginx: 1</code>。若带 Origin，须等于 <code>http://</code> 加管理请求的 Host。成功返回 <code>{"ok":true}</code>。创建时省略 <code>id</code>，更新时从 <code>GET /api/state</code> 找到相应的 <code>services[].config</code>，保留 ID 与其他字段后整体提交。字段名使用给出的大小写，未知字段会被拒绝。不要让业务前端持有管理密码，也不要把这两个对象直接覆盖到 <code>services.json</code>。</p>
+    <h3 id="demo-check">第五步　确认浏览器行为</h3>
+    <ol>
+      <li>打开 <code>http://127.0.0.1:8080/orders/42</code>，刷新仍能显示页面。访客的 <code>GET /orders/api/me</code> 返回 401，页面显示登录链接。</li>
+      <li>点登录链接，完成验证后回到订单页。打开浏览器网络面板，确认 API 返回 200 和当前短账号。请求头在网关到后端这一段添加，浏览器里看不到这个新增头。</li>
+      <li>在同一来源的 <code>/_wnginx/</code> 注销，刷新订单页，API 应再次返回 401。若连页面也要保护，给静态挂载另开“需要身份信息”，使用 Query，并核对<a href="#query">地址栏中的账号</a>是否可接受。</li>
+    </ol>
+    <p class="note">示例只注册了 <code>/me</code>。直接打开 API 卡片会请求 API 的根路径，登录后得到 404 属于预期。只想先验证路径映射时，可使用仓库的 <a href="../examples/site.cjs">examples/site.cjs</a>，把它挂在 <code>/node2</code>、端口 8889，开启移除前缀，访问 <code>/node2/account/details</code> 和 <code>/node2/api/user</code>。</p>
+  </section>
+
+  <section id="routing">
+    <h2><small>03</small>子路径与反向代理</h2>
+    <h3 id="settings">开关与生效范围</h3>
+    <p>在“编辑服务 → 服务与路由”设置。表中默认值指新建服务时省略字段的行为，面板会按服务类型隐藏或固定不适用的选项。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>字段</th><th>默认值</th><th>控制的行为</th></tr></thead>
+        <tbody>
+          <tr><td><code>prefix</code></td><td>须填写</td><td>访问路径，如 <code>/orders/api</code>。与本地文件夹名、服务名称相互独立。</td></tr>
+          <tr><td><code>routeMode</code></td><td><code>path</code></td><td>路径代理保留网关端口。动态服务可改为 <code>redirect</code> 发出 307。</td></tr>
+          <tr><td><code>stripPrefix</code></td><td><code>true</code></td><td>转发时移除路径前缀。静态目录总是映射前缀之后的路径，端口跳转总是移除前缀。</td></tr>
+          <tr><td><code>redirectSlash</code></td><td><code>true</code></td><td>精确命中入口时自动补尾斜杠。静态入口总是补，端口跳转直接生成最终地址。</td></tr>
+          <tr><td><code>rewriteLocation</code></td><td><code>true</code></td><td>仅对路径代理的上游 <code>Location</code> 做有限修正，见<a href="#location">对照表</a>。</td></tr>
+          <tr><td><code>spa</code>、<code>directoryBrowsing</code></td><td>均为 <code>false</code></td><td>静态挂载分别控制单页应用回退和缺首页时列目录。非静态服务开启目录浏览会被拒绝。</td></tr>
+          <tr><td><code>requireIdentity</code></td><td><code>false</code></td><td>只保护本挂载。其余身份字段见<a href="#identity">身份传递</a>。</td></tr>
+          <tr><td><code>autoStart</code></td><td><code>true</code></td><td>创建时立即启用，并随 Wnginx 启动。手动停止不改此偏好。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 id="match">匹配顺序与保留路径</h3>
+    <ol>
+      <li><strong>先检查原始路径。</strong> 路径必须以 <code>/</code> 开始。双斜杠、反斜杠、完整的 <code>.</code> 或 <code>..</code> 段（含混合编码）、不完整或非法的百分号转义、编码分隔符 <code>%2F</code> / <code>%5C</code>、<code>%00</code>、已解码路径中的控制字符及请求目标中的原始 <code>#</code> 都会被拒绝，通常返回 400。此处的分隔符限制针对路径，查询值可含 <code>%2F</code>。正常 URL 片段由浏览器保留。</li>
+      <li><strong>处理应用中心。</strong> <code>/_wnginx</code> 及其子树保留。新服务不能占用 <code>/</code>。旧版已保存的根挂载启用时仍可处理根请求，应用中心固定入口为 <code>/_wnginx/</code>。</li>
+      <li><strong>按最长的完整前缀选择唯一挂载。</strong> 配置总长度含开头斜杠不超过 256，每段必须匹配 <code>[A-Za-z0-9_-]+</code>，不得有空段、点、通配符、查询串或末尾斜杠。前缀区分大小写且不得重复。匹配使用服务器已解码的路径，不按 Host、Referer、方法或查询参数分流。</li>
+      <li><strong>检查挂载和进程。</strong> 命中已停用的挂载，或受管进程未运行，返回 503。若没有匹配也没有旧根路由兜底，返回 404。已选中子挂载后，停用、认证失败、文件不存在、后端错误均不会重试父挂载。</li>
+      <li><strong>只应用命中项的认证策略。</strong> 先校验会话，再判断入口斜杠及身份参数跳转，最后才读文件、转发或发出端口跳转。父子挂载各自配置，停止子服务仍占用路径，删除后父服务可重新接管该路径。</li>
+    </ol>
+    <h3 id="strip">到底移除哪一段</h3>
+    <p>以下各行独立，假设挂载都可用且认证已通过。动态代理目标固定为本机 <code>http://127.0.0.1:端口</code>。可以选择保留或移除<strong>完整命中前缀</strong>，没有任意正则替换或单独移除其中一段的选项。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>已配置的动态挂载</th><th>浏览器请求</th><th>上游收到的路径和查询</th></tr></thead>
+        <tbody>
+          <tr><td>仅 <code>/orders</code>，移除</td><td><code>/orders/api/me?x=1</code></td><td><code>/api/me?x=1</code></td></tr>
+          <tr><td>另有 <code>/orders/api</code>，移除</td><td><code>/orders/api/me?x=1</code></td><td><code>/me?x=1</code></td></tr>
+          <tr><td><code>/orders/api</code>，保留</td><td><code>/orders/api/me?x=1</code></td><td><code>/orders/api/me?x=1</code></td></tr>
+          <tr><td><code>/orders/api</code>，移除，关闭补斜杠</td><td><code>POST /orders/api?q=1</code></td><td><code>POST /?q=1</code>，请求体随转发传递</td></tr>
+          <tr><td><code>/orders/api</code>，保留，关闭补斜杠</td><td><code>/orders/api</code></td><td><code>/orders/api</code></td></tr>
+          <tr><td>仅 <code>/orders</code></td><td><code>/orders2</code>、<code>/Orders/</code></td><td>均未命中，404</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>网关按段从原始请求目标截取后缀，保留原查询顺序、重复键、<code>+</code> 和转义，例如 <code>/orders/api/a%20b?q=a+b&amp;q=%23&amp;x=%2F</code> 转为 <code>/a%20b?q=a+b&amp;q=%23&amp;x=%2F</code>。启用 Query 身份传递时会<a href="#query">改写身份键</a>。签名 URL 须明确签的是哪一侧的路径和参数，并实测客户端与后端的规范化行为。</p>
+    <h3 id="slash">斜杠、方法与跳转次数</h3>
+    <p>入口开关只作用于恰好等于非根挂载的路径。公开的 <code>/orders?lang=zh</code> 补为 <code>/orders/?lang=zh</code> 时返回 308。需身份的入口先校验会话，已登录后若需补斜杠或同步 Query，使用 307，可合并为一次跳转。真实静态子目录还可独立触发 308。<code>/orders/detail</code> 是否需要斜杠由该子目录或后端决定。</p>
+    <p>307 和 308 要求跟随跳转时保留方法与请求体，客户端仍可能选择不跟随。Webhook、上传、签名请求和纯 API 建议使用最终 URL 或关闭动态入口的补斜杠。若框架会从 <code>/orders/</code> 跳回 <code>/orders</code>，关闭入口补斜杠，清除已缓存的永久跳转后再测。</p>
+    <h3 id="direct">端口直达的限制</h3>
+    <p>在“端口跳转”下，访问 <code>http://10.42.0.1:8080/orders/api/me?x=1</code>，若命中 <code>/orders/api</code> 且目标端口 8890，网关直接发出 307 和 <code>Location: http://10.42.0.1:8890/me?x=1</code>。裸入口使用 <code>/</code>。目标协议固定为 HTTP，地址取接收连接的本机网卡 IP。只有回环连接且请求主机名为 <code>localhost</code> 时保留该名称。</p>
+    <ul>
+      <li>必须让客户端能直接连到该端口。网关不会代开防火墙。位于另一层代理、NAT 或 HTTPS 入口之后时，生成的 IP、协议、端口可能对客户端不可达或导致降级。</li>
+      <li>跳转后已经换源，要重新考虑 CORS、前端存储和凭据。后续请求不再经过 Wnginx，无法注入 Header、过滤网关 Cookie、修正响应或持续校验会话。Query 中的用户名可被客户端修改。</li>
+      <li>目标端口应独立认证并实施授权。即便入口有锁，直接访问目标也不会触发网关登录。停用“接入已有端口”只停路由，外部进程仍在运行。</li>
+    </ul>
+  </section>
+
+  <section id="http">
+    <h2><small>04</small>转发头与重定向</h2>
+    <h3 id="forwarded">上游看到的请求</h3>
+    <p>本节另假设网关已监听局域网地址，客户端 <code>10.42.0.7</code> 已登录并通过 <code>http://10.42.0.1:8080/orders/api/me</code> 访问示例 API。网关先移除传入的 <code>Forwarded</code>、<code>X-Real-IP</code>、<code>X-Forwarded-*</code> 和 <code>X-Original-*</code>，再写入本次连接的信息。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>上游字段</th><th>本例的值</th><th>来源与限制</th></tr></thead>
+        <tbody>
+          <tr><td><code>Host</code></td><td><code>127.0.0.1:8890</code></td><td>由代理目标生成。框架的 Host 检查与外部链接生成要分开考虑。</td></tr>
+          <tr><td><code>X-Forwarded-For</code></td><td><code>10.42.0.7</code></td><td>当前 TCP 对端地址。若前面还有代理，这里通常是前一跳代理。</td></tr>
+          <tr><td><code>X-Forwarded-Host</code></td><td><code>10.42.0.1:8080</code></td><td>来自收到的 Host，仍需按公开主机名白名单校验。</td></tr>
+          <tr><td><code>X-Forwarded-Proto</code></td><td><code>http</code></td><td>Wnginx 收到的协议。外层终止 TLS 时传来的 <code>https</code> 可能被重建为 <code>http</code>。</td></tr>
+          <tr><td><code>X-Forwarded-Prefix</code></td><td><code>/orders/api</code></td><td>只在移除非根前缀时添加，无末尾斜杠。保留前缀时不发送。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>后端应限定受信代理来源及跳数。对外链接、密码重置地址和 OAuth 回调优先使用已配置的公开来源与前缀。若外层提供 HTTPS，保留对外 Host 和端口，核对 Origin、Secure Cookie 和登录回调。不要在后端仅凭收到的 <code>http</code> 无限强制跳回 HTTPS。</p>
+    <h3 id="location">Location 的修正规则</h3>
+    <p>下表单独假设路径代理挂载 <code>/orders</code>，端口 8890，移除前缀且开启修正。网关不自动跟随后端跳转。只有单个非空 <code>Location</code> 才参与判断，该逻辑也可能处理 201 响应的资源地址。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>上游 Location</th><th>浏览器收到</th><th>判断依据</th></tr></thead>
+        <tbody>
+          <tr><td><code>/login?x=1#top</code></td><td><code>/orders/login?x=1#top</code></td><td>单斜杠开头，补前缀，保留查询和片段。</td></tr>
+          <tr><td><code>/orders/login</code></td><td><code>/orders/login</code></td><td>已按完整段匹配，避免重复。</td></tr>
+          <tr><td><code>/orders2</code></td><td><code>/orders/orders2</code></td><td>相似名称没有命中完整段。</td></tr>
+          <tr><td><code>http://localhost:8890/login</code></td><td><code>/orders/login</code></td><td>HTTP 回环、端口相同、无用户信息，先去掉来源。</td></tr>
+          <tr><td><code>next</code>、<code>../next</code>、<code>?page=2</code></td><td>保持原值</td><td>相对引用交给浏览器按当前 URL 解析。</td></tr>
+          <tr><td><code>//other.test/path</code>、外站、HTTPS、其他端口</td><td>保持原值</td><td>不属于可修正的站内路径或同端口 HTTP 回环地址。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>保留请求前缀时，同端口 HTTP 回环地址仍会转成站内路径，但不会自动加 <code>/orders</code>。要有意跳向 <code>/billing/</code> 或 <code>/_wnginx/</code> 等其他挂载，可关掉修正，由后端完整生成公开路径。先确认后端不会把回环地址发给远端浏览器。响应正文、HTML 中的链接、JSON 字段、脚本和应用 Cookie 的 <code>Path</code> / <code>Domain</code> 均不会随之改写。</p>
+    <h3 id="long-lived">WebSocket、流式响应与超时</h3>
+    <p>路径代理支持 WebSocket 升级。若在示例后端另注册 <code>/ws</code>，浏览器必须连接整个公开路径，已有会话随同源握手发送。示例中的 <code>api.cjs</code> 只实现了 HTTP <code>/me</code>，以下片段假定已实现 WebSocket 端点。</p>
+    <figure>
+      <figcaption>浏览器 · 通过网关建立 WebSocket</figcaption>
+      <pre><code>const url = new URL("/orders/api/ws", location.origin);
+url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+const socket = new WebSocket(url);</code></pre>
+    </figure>
+    <p>上游连接超时为 5 秒，转发活动超时配置为 5 分钟，连接池连接寿命为 5 分钟。活动超时不能当作固定的请求总时长。转发器关闭自动重定向、自动解压、系统代理和共享 Cookie 容器。对 SSE、长轮询、WebSocket 实测闲置、心跳与断线重连。网关在建立连接时校验身份，注销不会逐帧重验或主动关闭已有连接。敏感操作须由后端重新检查权限。</p>
+  </section>
+
+  <section id="spa">
+    <h2><small>05</small>静态目录与 SPA</h2>
+    <p>单页应用（SPA）的 History 路由通过浏览器历史记录切换视图。站内点击可以完全不请求服务器，刷新 <code>/orders/42</code> 时服务器却要返回一份 HTML。静态挂载的“启用单页应用回退”负责在符合条件时返回挂载根首页，浏览器地址保持原样，页面加载后再由前端路由解释 <code>/42</code>。</p>
+    <h3 id="static-order">静态处理顺序</h3>
+    <ol>
+      <li>先完成网关的路由、认证和入口跳转。进入静态处理器后只接受 <code>GET</code>、<code>HEAD</code>。其他方法返回 405 和 <code>Allow: GET, HEAD</code>。HEAD 与 GET 查找规则相同，不发送文件正文。</li>
+      <li>去掉完整挂载前缀，使用已解码一次的路径逐段找文件。真实文件且 MIME 已知时直接返回，不受 SPA 的 Accept 条件约束。文件路径后多一个斜杠，或把文件当成子目录，会得到 404。</li>
+      <li>真实目录没有末尾斜杠时，先发 308 并保留查询。目录内通常先找 <code>index.html</code>，再找 <code>index.htm</code>。静态 ZIP 的根目录及其 SPA 回退优先使用最近上传包中的首页，两者都有时优先 HTML。子目录仍按常规顺序查找。</li>
+      <li>真实目录缺少首页且开启“允许目录浏览”时，直接列出本层可见项目。已有但受保护的首页不会触发该列表。关闭目录浏览且缺首页，或请求的文件或目录不存在时，才进入下方回退判断。</li>
+      <li>满足所有条件才读取<strong>挂载根目录</strong>的首页，即使路径在另一个有首页的子目录下面。找不到可用根首页时仍返回 404。缺失路径不会变成根目录列表。</li>
+    </ol>
+    <h3 id="spa-table">回退条件与请求对照</h3>
+    <p>要求 <code>spa=true</code>，去掉末尾斜杠后路径的最后一段没有扩展名，<code>Accept</code> 明确含 <code>text/html</code> 且该项未设置权重或 <code>q&gt;0</code>，并且 <code>Sec-Fetch-Mode</code> 缺省或等于 <code>navigate</code>。这里只检查 Mode 与 Accept，不依赖 <code>Sec-Fetch-Dest</code>。查询串不参与扩展名判断。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>请求</th><th>Accept</th><th>Sec-Fetch-Mode</th><th>结果</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /orders/42?tab=a</code></td><td><code>text/html</code></td><td><code>navigate</code></td><td>200，根首页</td></tr>
+          <tr><td><code>HEAD /orders/v1.2/42</code></td><td><code>text/html;q=0.5</code></td><td>无</td><td>200，仅响应头</td></tr>
+          <tr><td><code>GET /orders/42</code></td><td>无、<code>*/*</code> 或仅 <code>application/xhtml+xml</code></td><td>无</td><td>404</td></tr>
+          <tr><td><code>GET /orders/42</code></td><td><code>text/html;q=0</code></td><td><code>navigate</code></td><td>404</td></tr>
+          <tr><td><code>GET /orders/42</code></td><td><code>text/html</code></td><td><code>cors</code></td><td>404</td></tr>
+          <tr><td><code>GET /orders/v1.2/</code> 或 <code>/orders/missing.js</code></td><td><code>text/html</code></td><td><code>navigate</code></td><td>404，末段有扩展名</td></tr>
+          <tr><td><code>POST /orders/42</code></td><td>任意</td><td>任意</td><td>405，静态处理器拒绝</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="refs">表中假设公开静态挂载启用 SPA，根首页可读，目标不存在，无更长挂载、Range 或条件请求。</p>
+    <div class="note"><strong>避免 API 误回首页。</strong> 静态回退没有内置的 <code>/api</code> 黑名单。若缺少独立挂载，地址栏打开无扩展名的 API 路径可能收到 200 HTML。另挂 <code>/orders/api</code> 后，API 自己的 404 会返回给客户端。动态代理收到上游 404 时不触发 Wnginx 的 SPA 回退，开发服务器或 SSR 应用须自行处理。</div>
+    <h3 id="static-safety">文件名、类型与公开范围</h3>
+    <ul>
+      <li>静态根目录须为本机盘符绝对路径。点开头的段、尾部点或空格、超过 255 字符的段、非法 Windows 文件名、保留设备名（如 <code>CON.txt</code>）、解码后仍含 <code>%2f</code> 的段都受限。隐藏、系统、设备、重解析点及不匹配的短文件名别名不能用于取文件。对这些受限路径不要依赖 SPA 回退。</li>
+      <li>真实文件用扩展名查 MIME，显式支持 <code>.mjs</code> 和 <code>.webmanifest</code>。未知类型在列表中只有名称，直接访问为 404。成功的文件响应带 <code>nosniff</code>，支持 Last-Modified 与 Range，合法单段范围可返回 206，越界可返回 416。</li>
+      <li>关闭目录浏览仅隐藏列表。知道 URL 的用户仍可读取允许的普通文件，包括 JSON、源码和可访问的硬链接。只挂载专用构建产物，移出密钥、备份、源映射及私有数据。根目录没有可读首页也没有可列目录时，应用中心可能不显示卡片。</li>
+    </ul>
+    <h3 id="browser-paths">浏览器先解析 URL</h3>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>当前页面</th><th>引用方式</th><th>浏览器实际请求</th></tr></thead>
+        <tbody>
+          <tr><td><code>/orders</code>（未补斜杠）</td><td><code>./app.js</code></td><td><code>/app.js</code></td></tr>
+          <tr><td><code>/orders/</code></td><td><code>./app.js</code></td><td><code>/orders/app.js</code></td></tr>
+          <tr><td><code>/orders/detail/42</code></td><td><code>fetch("api/me")</code>，无 base</td><td><code>/orders/detail/api/me</code></td></tr>
+          <tr><td>同上，<code>&lt;base href="/orders/"&gt;</code></td><td><code>fetch("api/me")</code></td><td><code>/orders/api/me</code></td></tr>
+          <tr><td>同上，已设置 base</td><td><code>fetch("/api/me")</code></td><td><code>/api/me</code>，仍相对于网站根路径</td></tr>
+          <tr><td><code>/orders/#/detail/42</code></td><td>刷新 Hash 路由</td><td><code>/orders/</code>，一般无需 SPA 回退</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>前端应分别配置资源 URL、客户端路由基路径和 API 根路径。不能从一个发往 <code>/api/me</code> 的请求可靠推断它属于哪个挂载。<code>&lt;base&gt;</code> 应置于其他带 URL 的元素之前，还会影响相对表单和锚点。外部 CSS 的相对 <code>url()</code> 按样式表地址解析，模块导入也有自己的基准。实测字体、懒加载分块和路径中带点的业务编号。对带扩展名形式的页面地址，可改用 Hash、调整路由结构或由应用服务端处理。未知的前端路由应显示应用自己的未找到页面，静态回退成功时 HTTP 状态通常仍为 200。</p>
+    <p class="refs">浏览器规则见 <a href="https://developer.mozilla.org/en-US/docs/Web/API/URL_API/Resolving_relative_references">MDN 相对 URL 解析</a>。静态规则见 <a href="../Hosting/StaticSite.cs">StaticSite.cs</a> 和 <a href="../Hosting/DirectoryListing.cs">DirectoryListing.cs</a>。</p>
+  </section>
+
+  <section id="auth">
+    <h2><small>06</small>登录与网关校验</h2>
+    <p>“需要身份信息”保护的是命中该挂载的请求，包括资源、API 和 WebSocket 握手。应用卡片与需要登录的标记仍可公开显示。管理端口使用独立的 Basic Auth，应用中心账号没有管理权限，管理密码也不能建立应用中心会话。</p>
+    <h3 id="directory-login">从账号密码到网关会话</h3>
+    <ol>
+      <li><strong>启动时选定验证来源。</strong> <code>WNGINX_LDAP_DOMAIN</code> 填 Windows 域名，如 <code>corp.example.com</code>。值与服务器计算机名相同时，改用本机 Windows 网络登录。修改后要重启 Wnginx。登录任务还要确保启动环境能读到该变量。未配置时获取登录密钥或登录返回 503，检查会话返回 401，受保护挂载继续拒绝访客。</li>
+      <li><strong>提取短账号。</strong> <code>alice</code>、<code>CORP\alice</code>、<code>alice@example.com</code> 最终都传递 <code>alice</code>。用户输入的域或邮箱后缀不会切换验证域。短名去掉首尾空白后限 1–256 个字符，拒绝控制字符、正斜杠等无效输入。不要用显示大小写推断唯一身份或域成员关系。</li>
+      <li><strong>验证本次登录。</strong> 应用中心获取一次性 challenge 和进程公钥，用 RSA-4096 OAEP（SHA-256）加密包含账号、密码、challenge 的 UTF-8 JSON。挑战有效期 2 分钟，成功解密并消费后不能重用。使用域时，服务器以 LDAP v3、Negotiate、签名和密封绑定，超时设置为 12 秒。本机账号走 Windows 网络登录 API。</li>
+      <li><strong>创建会话。</strong> 验证成功后网关签发 HttpOnly 会话 Cookie，可选另发用于恢复登录的随机票据。此后访问业务路径时按 Cookie 查当前进程内的会话。网关不会在每次转发时重新核对密码，业务进程也不会切换到访问者的 Windows 身份。</li>
+    </ol>
+    <div class="warning"><strong>仍要保护传输。</strong> 自签名证书和私钥在进程内生成，表单加密只覆盖指定登录字段。明文 HTTP 上的页面或公钥可能被替换，会话 Cookie、长期票据与业务数据也需要加密通道。HTTPS 前置代理应保留公开 Host，并防止客户端绕过它直接访问明文入口。</div>
+    <h3 id="login-check">未登录时，何时返回 302，何时返回 401</h3>
+    <p>服务可用且需要身份时，网关按下列顺序判断是否为页面导航。每步取得确定结果即停止。页面跳转到 <code>/_wnginx/?login=</code> 加经过百分号编码的原始路径和查询，返回 302。其他请求直接返回 401，响应体可以为空。此判断不负责区分真实的 API 和页面业务。</p>
+    <div class="table">
+      <table>
+        <thead><tr><th>按顺序检查</th><th>如何判定</th></tr></thead>
+        <tbody>
+          <tr><td>1　方法与预取</td><td>非 GET，包括 HEAD、POST 和 OPTIONS，一律 401。<code>Sec-Purpose</code> 含 <code>prefetch</code> 或 <code>Purpose: prefetch</code> 也返回 401。</td></tr>
+          <tr><td>2　有 <code>Sec-Fetch-Dest</code></td><td>仅 <code>document</code> 返回 302。<code>empty</code>、<code>iframe</code>、<code>script</code> 等返回 401，即使同时接受 HTML。</td></tr>
+          <tr><td>3　无 Dest，有 <code>Sec-Fetch-Mode</code></td><td>仅 <code>navigate</code> 返回 302，其他返回 401。</td></tr>
+          <tr><td>4　两者皆无，有 Accept</td><td>文本中含 <code>text/html</code>（忽略大小写）返回 302，否则 401。此处不解析 q 值，<code>text/html;q=0</code> 也会被当作页面。</td></tr>
+          <tr><td>5　以上头均缺省</td><td>只有恰好等于挂载前缀或该前缀加 <code>/</code> 的 GET 当作页面，其余 401。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>例如用地址栏打开 <code>/orders/api/me</code> 可得到 <code>302 /_wnginx/?login=%2Forders%2Fapi%2Fme</code>，同一地址通过普通 fetch 或默认带 <code>Accept: */*</code> 的 curl 访问得到 401。登录回跳只接受合法的同源站内目标，排除应用中心保留路径。浏览器没有把片段发给服务器，应用中心可沿用当前页面片段。受保护请求经身份处理时设置 <code>Cache-Control: no-store</code> 和 <code>Referrer-Policy: no-referrer</code>。</p>
+    <h3 id="session">会话、记住账号与撤销</h3>
+    <div class="table">
+      <table>
+        <thead><tr><th>凭据</th><th>保存位置、寿命和失效条件</th></tr></thead>
+        <tbody>
+          <tr><td>会话 Cookie</td><td>名为 <code>wnginx.session.&lt;网站端口&gt;</code>，<code>Path=/</code>、HttpOnly、SameSite=Lax。HTTPS 请求或 Origin 恰好为 <code>https://</code> 加当前 Host 时设置 Secure。浏览器会话 Cookie 无固定持久化期限，服务端会话闲置 1 天或网关重启后失效。</td></tr>
+          <tr><td>记住账号</td><td>默认勾选。应用中心将账号和随机票据保存在当前来源的 localStorage，未保存密码。服务器在数据目录的 <code>identities\</code> 中以域名和票据的摘要命名文件，内容为短账号。恢复时读取记录并重建会话，票据没有固定到期日。</td></tr>
+          <tr><td>注销与强制重登</td><td>应用中心注销会撤销当前会话及关联和提交的票据，删除 Cookie 并清理当前来源的本地身份记录。其他独立票据、业务应用自己的会话、已建立的长连接仍需另行管理。若要全部重新认证，可停机后移走并妥善保护整个 <code>identities\</code> 目录，再启动。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>记住账号后，网关重启仍可能自动恢复。恢复不再访问域控核验密码或账号状态，改密、停用账号或调整组成员关系后已有记录可能继续生效。只在可信设备启用记住账号，保护数据目录和备份的读写权限。业务若要求即时撤权、强制过期或二次验证，应在后端实现对应策略。</p>
+    <h3 id="auth-api">应用中心认证接口</h3>
+    <p>以下接口在<strong>网站端口</strong>。POST 使用 JSON 和 <code>X-Wnginx: 1</code>，若携带 Origin，必须等于 <code>http://</code> 或 <code>https://</code> 加本次请求 Host（含非默认端口）。请求体上限 4096 字节。推荐复用应用中心的登录界面，业务应用只检查会话或调用自己的受保护接口。</p>
+    <div class="table">
+      <table>
+        <thead><tr><th>方法与路径</th><th>输入与返回</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /_wnginx/auth/key</code></td><td>返回 PEM 证书 <code>certificate</code>、Base64 SPKI 公钥 <code>publicKey</code>、<code>challenge</code> 与 <code>maxBytes</code>。当前明文上限 446 字节，包含整个序列化 JSON，不能按字符数估算。</td></tr>
+          <tr><td><code>POST /_wnginx/auth/login</code></td><td>提交 Base64 密文 <code>encrypted</code> 和布尔值 <code>remember</code>。密文内含 <code>challenge</code>、<code>userName</code>、<code>password</code>。成功设置会话 Cookie，返回 <code>userName</code> 和 <code>token</code>，未记住时 token 为 null。</td></tr>
+          <tr><td><code>POST /_wnginx/auth/session</code></td><td><code>{"token":null}</code> 仅检查当前 Cookie。提供有效长期票据可恢复会话。成功返回 <code>{"userName":"alice","token":null}</code>，无有效身份返回 401。</td></tr>
+          <tr><td><code>POST /_wnginx/auth/logout</code></td><td>应用中心提交当前 <code>token</code>，未记住时传 null。成功返回 204，无 JSON 正文。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>获取密钥和登录共享每个直连 IP 每分钟 24 次的固定窗口，全局同时验证密码最多 4 个。前置代理可能使多个用户共用一个限额。格式错误或挑战失效查 400，账号密码错误查 401，来源或请求头不合规查 403，方法不符查 405，过频或验证繁忙查 429，未配置域或认证服务不可用查 503。</p>
+    <figure>
+      <figcaption>同源前端 · 只检查会话，不读取长期票据</figcaption>
+      <pre><code>async function currentAccount() {
+  const r = await fetch("/_wnginx/auth/session", {
+    method: "POST", credentials: "same-origin", cache: "no-store",
+    redirect: "error",
+    headers: { "Content-Type": "application/json", "X-Wnginx": "1" },
+    body: JSON.stringify({ token: null })
+  });
+  if (r.status === 401) return null;
+  if (!r.ok) throw new Error("会话检查失败 " + r.status);
+  return (await r.json()).userName;
+}</code></pre>
+    </figure>
+    <p>业务 API 返回 401 时，可调用上面的函数区分网关会话失效和应用自身拒绝。确认需要登录后，让用户通过顶层页面返回应用中心。不要把写请求作为登录回跳地址，登录后应重新确认提交，避免重复下单。会话有效但业务权限不足时显示应用的拒绝原因，避免登录循环。</p>
+  </section>
+
+  <section id="identity">
+    <h2><small>07</small>传递身份与授权</h2>
+    <p>面板勾选“需要身份信息”后，选择传递方式、参数名和值类型。网关只传递已确认的短账号。它不提供用户密码、域组、角色、Windows 访问令牌或可由后端独立验签的身份声明。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>配置字段</th><th>默认值</th><th>取值和限制</th></tr></thead>
+        <tbody>
+          <tr><td><code>requireIdentity</code></td><td><code>false</code></td><td>关闭时不要求登录，不注入账号，也不会把普通客户端同名参数当作已验证信息清理。</td></tr>
+          <tr><td><code>identityTransport</code></td><td><code>query</code></td><td><code>query</code> 适用于三种方式。启用身份时，<code>header</code> 只支持动态服务的路径代理。</td></tr>
+          <tr><td><code>identityParam</code></td><td>Query 用 <code>userName</code>，Header 用 <code>X-User-Name</code></td><td>省略时按传递方式取默认名。显式填写时为 1–64 个 ASCII 字母、数字、下划线、点或连字符。不能传空串或 null。</td></tr>
+          <tr><td><code>identityEncoding</code></td><td><code>plain</code></td><td><code>plain</code> 为短账号原文，<code>base64</code> 为其 UTF-8 字节的标准 Base64。编码可逆，不提供保密和完整性保证。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 id="query">Query 如何覆盖原值</h3>
+    <p>假定账号 <code>alice</code>，参数名 <code>uid</code>。网关按 <code>&amp;</code> 拆分查询项，将第一个等号前的键做一次 URL 解码，忽略大小写删除所有同名项，再在末尾追加经过 URL 转义的正确值。其他项的顺序、重复值和原始转义保持不变。只处理查询串，不修改表单、JSON 体或路径变量。</p>
+    <figure>
+      <figcaption>Query · 同一条请求在身份处理前后</figcaption>
+      <pre><code>原始    /reports/?UID=old&amp;q=a+b&amp;u%69d=other&amp;q=%23
+明文    /reports/?q=a+b&amp;q=%23&amp;uid=alice
+Base64  /reports/?q=a+b&amp;q=%23&amp;uid=YWxpY2U%3D</code></pre>
+    </figure>
+    <ul>
+      <li>页面导航时，若规范化后的查询串有变化，网关发 307 同步浏览器地址。值和位置均已符合要求时无需再次为身份跳转。非导航请求通常只在网关内部改写，独立的入口斜杠规则依然生效。</li>
+      <li>静态文件没有上游，页面脚本可以读取地址栏中的参数，但用户可以修改 URL 或本地状态。端口跳转只把账号放进最终 307 的地址，后续直连请求不再受网关控制。</li>
+      <li>读取时让框架的查询解析器先解码一次，再按配置解 Base64 和 UTF-8，避免重复解码 <code>+</code>、<code>%</code>。禁止从混合了 Cookie、请求体和查询的参数集合取身份。若框架支持嵌套键或会归一化参数名，须拒绝歧义值。</li>
+      <li>账号可能进入历史记录、复制的链接、代理或业务日志。若前端路由器每次进入都删除此参数并刷新，可能产生循环。需要隐藏地址栏账号时，优先使用受保护的动态 Header 代理，把前端账号显示交给 <code>/me</code>。</li>
+    </ul>
+    <h3 id="header">Header 如何注入与解码</h3>
+    <p>只在受保护的路径代理中，网关移除客户端传入的所有同名请求头，比较时不分大小写并把下划线视作连字符，再插入一个经验证的账号值。例如选用 <code>X-User-Name</code> 时会同时清除 <code>x-user-name</code> 和 <code>X_User_Name</code>。原查询串照常传递，即使其中恰好也有 <code>X-User-Name</code> 参数。后端只应从约定头读取账号。</p>
+    <div class="table">
+      <table>
+        <thead><tr><th>上游收到</th><th>读取方式</th></tr></thead>
+        <tbody>
+          <tr><td><code>X-User-Name: alice</code></td><td>明文模式按 UTF-8 写入头。若服务器把非 ASCII 头视为 Latin-1 或直接拒绝，切换到 Base64。</td></tr>
+          <tr><td><code>X-User-Name: YWxpY2U=</code></td><td>Base64 模式先严格解码标准 Base64，再严格按 UTF-8 解析。缺失、重复、非法或空账号均拒绝，不能回退信任查询参数。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>建议使用专用连字符头名。校验保留名时忽略大小写，先将 <code>_</code> 视作 <code>-</code>。禁用 <code>Content-</code>、<code>Proxy-</code>、<code>Sec-</code>、<code>If-</code> 开头的名称，也禁用以下完整名称。另应避开框架可能重写、合并或丢弃的名称。</p>
+    <figure>
+      <figcaption>1.5.0 · 保留的完整头名</figcaption>
+      <pre><code>Host  Connection  Keep-Alive  Transfer-Encoding  TE  Trailer  Upgrade  Expect
+Authorization  Cookie  Set-Cookie  Origin  Referer  Forwarded  X-Real-IP
+Accept  Accept-Encoding  Accept-Language  User-Agent  Range  X-HTTP-Method-Override
+X-Forwarded-For  X-Forwarded-Host  X-Forwarded-Proto  X-Forwarded-Prefix
+X-Forwarded-Port  X-Original-URL  X-Rewrite-URL  Allow  Expires  Last-Modified</code></pre>
+    </figure>
+    <h3 id="trust">把身份用于业务前的四项检查</h3>
+    <ol>
+      <li><strong>检查所有入口。</strong> 限制后端监听地址、主机访问权限及网络入口。受管服务之间端口必须唯一，但多个 <code>proxy</code> 可以指向同一端口。不能另开一个未保护的别名指向同一后端，也不能假设保护 <code>/orders</code> 会保护单独挂载的 <code>/orders/api</code>。</li>
+      <li><strong>在后端做资源授权。</strong> 用可信短账号映射内部用户 ID，明确域、大小写、重名和账号回收策略。按角色、租户、资源所有权检查每个操作。登录成功只表示账号通过网关认证，不能由前端隐藏按钮代替授权。对写入实施 CSRF 防护，并校验 WebSocket 的来源。</li>
+      <li><strong>分开各应用的 Cookie。</strong> 所有路径代理都会双向过滤以 <code>wnginx.session.</code> 开头的 Cookie 和 Set-Cookie，包含公开挂载。应用使用独立名称和适当的 <code>Path=/orders/</code>，删除时使用相同 Path 和 Domain。Cookie 不按端口隔离，端口直达时浏览器可能把同一主机的网关 Cookie 也发到目标端口。</li>
+      <li><strong>评估同源风险。</strong> 相同协议、主机、端口下的各路径共享来源，脚本能访问同源接口和 localStorage，包含记住账号的票据。HttpOnly 防止直接读会话 Cookie，却不阻止同源脚本带它发请求。Cookie Path、应用卡片、隐藏目录和 CORS 都不能隔离不可信的同源应用。此类应用使用独立主机名、合适的 Cookie 范围和操作系统级隔离。</li>
+    </ol>
+    <p class="refs">实现见 <a href="../Hosting/DashboardAuth.cs">登录验证</a>、<a href="../Hosting/IdentitySessions.cs">会话管理</a>、<a href="../Runtime/WindowsAuthenticator.cs">Windows 认证</a> 与 <a href="../Hosting/Gateway.cs">代理变换</a>。浏览器规则见 <a href="https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy">同源策略</a> 和 <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie">Set-Cookie</a>。</p>
+  </section>
+
+  <section id="frontend">
+    <h2><small>08</small>前端与 SSR 框架</h2>
+    <p id="frameworks">以下各框架是独立选项，均以公开前缀 <code>/orders</code> 为例。静态方案沿用第 2 章的前后端挂载。服务端渲染（SSR）方案则用动态路径代理接管 <code>/orders</code>。一个前缀只能注册一次。片段用于合并到已有工程，保留项目原有插件、路由和构建设置。</p>
+    <p class="jump"><a href="#vite">Vite</a><a href="#vue">Vue</a><a href="#react">React</a><a href="#angular">Angular</a><a href="#next">Next.js</a><a href="#nuxt">Nuxt</a><a href="#frontend-check">PWA 与资源</a></p>
+    <h3 id="vite">Vite 构建与原生 HTML</h3>
+    <p>在 Vite 的现有配置顶层加入 <code>base</code>，或者构建时指定 <code>vite build --base=/orders/</code>。构建后发布包含首页的目录，通常是 <code>dist</code>。写死在业务代码中的字符串要自行处理。无需打包的 HTML 可直接采用第 2 章的 <code>&lt;base href="/orders/"&gt;</code>。</p>
+    <figure>
+      <figcaption>vite.config.js · 保留已有框架插件</figcaption>
+      <pre><code>import { defineConfig } from "vite";
+
+export default defineConfig({
+  base: "/orders/"
+});</code></pre>
+    </figure>
+    <figure>
+      <figcaption>前端模块 · 从构建时基路径生成 API 地址</figcaption>
+      <pre><code>const root = new URL(import.meta.env.BASE_URL, location.origin);
+const me = new URL("api/me", root);
+const response = await fetch(me, { headers: { Accept: "application/json" } });</code></pre>
+    </figure>
+    <p>第二个 <code>new URL</code> 的首参数不能以 <code>/</code> 起头。这里假设 Vite 的资源基路径与应用公开前缀相同。若资源部署到 CDN，单独配置 API 公开路径，防止请求误发到资源域。更换挂载时重新构建或采用经过验证的运行时配置。<a href="https://vite.dev/guide/build.html#public-base-path">Vite 公共基础路径</a></p>
+    <h3 id="vue">Vue 3 与 Vue Router</h3>
+    <p>静态挂载开启 SPA 回退。将 Vite 的 base 同步传给 History，业务路由只声明应用内部路径。下例的 <code>routes</code> 是已有路由数组，可包含 <code>/</code> 和 <code>/:id</code>。</p>
+    <figure>
+      <figcaption>Vue Router · History 模式</figcaption>
+      <pre><code>import { createRouter, createWebHistory } from "vue-router";
+
+const router = createRouter({
+  history: createWebHistory(import.meta.env.BASE_URL),
+  routes
+});</code></pre>
+    </figure>
+    <p>要使用 <code>/orders/#/42</code>，把导入和调用都换成 <code>createWebHashHistory</code>，通常可以关闭 SPA 回退。两者仍要配置资源和 API 基路径。<a href="https://router.vuejs.org/guide/essentials/history-mode.html">Vue Router 历史模式</a></p>
+    <h3 id="react">React 与 React Router</h3>
+    <p>Vite 构建配置同上。使用 BrowserRouter 时设置 <code>basename</code> 并开启 SPA 回退。在内部路由和 Link 中写 <code>/42</code> 即可。下例使用从 <code>react-router</code> 导出的声明式路由组件，旧工程按所用版本保留原导入路径。</p>
+    <figure>
+      <figcaption>React · 应用入口 JSX</figcaption>
+      <pre><code>import { BrowserRouter } from "react-router";
+
+const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
+root.render(
+  &lt;BrowserRouter basename={basename}&gt;
+    &lt;App /&gt;
+  &lt;/BrowserRouter&gt;
+);</code></pre>
+    </figure>
+    <p>使用数据路由时可改为 <code>createBrowserRouter(routes, { basename })</code>，配合 RouterProvider，不要再套一层 BrowserRouter。HashRouter 将客户端路由放进片段，资源基路径仍要设置。<a href="https://reactrouter.com/api/declarative-routers/BrowserRouter">BrowserRouter 配置</a></p>
+    <h3 id="angular">Angular CLI</h3>
+    <figure>
+      <figcaption>Angular · 静态浏览器构建</figcaption>
+      <pre><code>ng build --configuration production --base-href /orders/</code></pre>
+    </figure>
+    <p>确认输出的 <code>index.html</code> 内有 <code>&lt;base href="/orders/"&gt;</code>。挂载真正包含它的浏览器输出目录，例如 <code>dist/项目名/browser</code>，开启 SPA 回退。Router 使用应用内路径，HttpClient 使用 <code>api/me</code> 或显式的 <code>/orders/api/me</code>。若请求需要服务端渲染，部署相应的服务器入口并使用路径代理。<a href="https://angular.dev/cli/build">Angular 构建参数</a> · <a href="https://angular.dev/tools/cli/deployment">部署与深层链接</a></p>
+    <h3 id="next">Next.js 服务端应用</h3>
+    <p>给 Next.js 服务分配独立端口，路径代理保留前缀，关闭入口自动补尾斜杠，让框架统一处理斜杠。设置后重新构建并启动生产服务器。此处示例采用 CommonJS 配置。</p>
+    <figure>
+      <figcaption>next.config.js</figcaption>
+      <pre><code>module.exports = {
+  basePath: "/orders",
+  trailingSlash: false
+};</code></pre>
+    </figure>
+    <p>框架的 Link 会应用 basePath。手写的 fetch、公开图片路径及 <code>next/image</code> 的本地 src 要逐项检查。验证 <code>/orders/_next/</code>、图片优化、服务端跳转和回调。若使用框架自己的 API 路由，不要另挂同路径的 <code>/orders/api</code>，否则请求会先到子服务。<a href="https://nextjs.org/docs/app/api-reference/config/next-config-js/basePath">Next.js basePath</a> · <a href="https://nextjs.org/docs/app/api-reference/config/next-config-js/trailingSlash">trailingSlash</a></p>
+    <h3 id="nuxt">Nuxt 与 Nitro</h3>
+    <figure>
+      <figcaption>nuxt.config.ts</figcaption>
+      <pre><code>export default defineNuxtConfig({
+  app: { baseURL: "/orders/" }
+});</code></pre>
+    </figure>
+    <p>使用 Node 服务端输出时可把 <code>.output/server/index.mjs</code> 设为 Node.js 入口。按框架的公开路径保留前缀，先关闭网关入口补斜杠，按框架实际响应核对 <code>/orders</code> 与 <code>/orders/</code>。运行时需要变更可设置 <code>NUXT_APP_BASE_URL=/orders/</code>。验证 <code>/orders/_nuxt/</code>、客户端请求和 SSR 内部请求分别访问预期位置。静态生成时只发布公开输出，并按预渲染目录和客户端路由选择回退。<a href="https://nuxt.com/docs/4.x/api/nuxt-config#baseurl">Nuxt app.baseURL</a></p>
+    <h3 id="frontend-check">生产资源、PWA 和开发服务器</h3>
+    <ul>
+      <li>检查 HTML 中的 src、href、表单 action、CSS 字体、动态 import、图标、清单 <code>start_url</code> 和 scope。清空旧缓存后，从深层链接打开新标签页并触发一次懒加载。</li>
+      <li>Service Worker 应注册在 <code>/orders/sw.js</code>，限定 <code>scope: "/orders/"</code>。避免把 <code>/orders/api/</code>、认证接口或含用户数据的响应纳入通用离线缓存。一般局域网 IP 的普通 HTTP 页面缺少安全上下文。<a href="https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerContainer/register">Service Worker 注册要求</a></li>
+      <li>代理开发服务器时明确 HMR 客户端使用的公开主机、协议、端口和 WebSocket 路径，不要让远端浏览器连自己的 localhost。只向可信开发环境暴露调试接口。生产环境优先发布构建产物或正式服务端程序。</li>
+    </ul>
+  </section>
+
+  <section id="backend">
+    <h2><small>09</small>后端框架</h2>
+    <p>下面各例独立替换第 2 章的 API 服务，都以 <code>/orders/api</code> 为公开前缀、8890 为本机端口。先选一种路径约定，再接入<a href="#header">身份校验</a>。除完整的账号接口外，框架片段只说明监听、路由或 URL 生成，仍需保留自己的认证与授权中间件。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>示例框架</th><th>移除前缀</th><th>应用路由与链接生成</th></tr></thead>
+        <tbody>
+          <tr><td><a href="#node">Node、Express、Bun</a></td><td>开</td><td>注册 <code>/me</code>，按公开前缀拼接对外链接。</td></tr>
+          <tr><td><a href="#fastapi">FastAPI</a></td><td>开</td><td>路由 <code>/me</code>，通过 ASGI root_path 生成文档与对外 URL。</td></tr>
+          <tr><td><a href="#wsgi">Flask、Django</a></td><td>开</td><td>路由使用剩余路径，设置 WSGI 脚本前缀。</td></tr>
+          <tr><td><a href="#aspnet">ASP.NET Core</a></td><td>关或开，二选一</td><td>保留时 UsePathBase 拆分，移除时显式提供 PathBase。</td></tr>
+          <tr><td><a href="#spring">Spring Boot</a></td><td>关</td><td>容器上下文处理前缀，控制器仍映射 <code>/me</code>。</td></tr>
+          <tr><td><a href="#go">Go net/http</a></td><td>开</td><td>ServeMux 注册 <code>/me</code>，避免第二次 StripPrefix。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 id="node">Node.js、Express 与 Bun</h3>
+    <p>原生 Node.js 完整例子见<a href="#demo-server">第 2 章</a>。Express 可沿用其中的 <code>gatewayUser(req)</code>。在路由之前执行检查，禁止从查询串回退取名。下例在已安装 Express 的 CommonJS 工程里使用。</p>
+    <figure>
+      <figcaption>Express · 复用上文的 gatewayUser 函数</figcaption>
+      <pre><code>const express = require("express");
+const app = express();
+app.set("trust proxy", "loopback");
+
+app.use((req, res, next) =&gt; {
+  const name = gatewayUser(req);
+  if (!name) return res.sendStatus(403);
+  res.locals.userName = name;
+  next();
+});
+app.get("/me", (req, res) =&gt; res.json({ userName: res.locals.userName }));
+app.listen(Number(process.env.PORT || 8890), "127.0.0.1");</code></pre>
+    </figure>
+    <p><code>trust proxy</code> 影响框架如何读取 IP、协议和主机等转发信息，不能证明身份头来自 Wnginx。应用若已挂载 <code>app.use("/orders/api", router)</code>，则关闭移除前缀。Bun 使用 <code>Bun.serve</code> 时显式填写 <code>hostname: "127.0.0.1"</code> 和 <code>port: Number(process.env.PORT || 8890)</code>，用 <code>new URL(request.url).pathname</code> 匹配剩余路径，生成绝对链接时换为受信的公开来源。</p>
+    <p class="refs"><a href="https://nodejs.org/api/http.html#messageheadersdistinct">Node.js 请求头</a> · <a href="https://expressjs.com/en/guide/behind-proxies/">Express 代理信任</a> · <a href="https://expressjs.com/en/guide/routing/">Express 路由</a> · <a href="https://bun.com/docs/runtime/http/server">Bun HTTP 服务</a></p>
+    <h3 id="fastapi">FastAPI 与 Uvicorn</h3>
+    <p>开启移除前缀，关闭入口补斜杠。假设虚拟环境中已安装 FastAPI 与 Uvicorn，下面的 <code>main.py</code> 位于 <code>D:\sites\orders</code>。按第 2 章的 Header + Base64 约定，业务路由只注册 <code>/me</code>。</p>
+    <figure>
+      <figcaption>main.py · Python 3.10+</figcaption>
+      <pre><code id="demo-fastapi">import base64
+import binascii
+from fastapi import FastAPI, HTTPException, Request
+
+app = FastAPI()
+
+@app.get("/me")
+def me(request: Request):
+    values = request.headers.getlist("x-user-name")
+    if len(values) != 1:
+        raise HTTPException(403, "missing identity")
+    try:
+        data = base64.b64decode(values[0], validate=True)
+        name = data.decode("utf-8")
+    except (ValueError, binascii.Error):
+        raise HTTPException(403, "invalid identity") from None
+    if not name.strip() or len(name) &gt; 256 or not name.isprintable():
+        raise HTTPException(403, "invalid identity")
+    return {"userName": name}</code></pre>
+    </figure>
+    <p>面板选“本机程序 (.exe)”，入口指向虚拟环境的 <code>Scripts\python.exe</code>，工作目录设为 <code>D:\sites\orders</code>。将下列内容逐行填入启动参数。若已在外部运行相同命令，则选“接入已有端口”。</p>
+    <figure>
+      <figcaption>启动参数 · 每行一个参数</figcaption>
+      <pre><code id="uvicorn-args">-m
+uvicorn
+main:app
+--host
+127.0.0.1
+--port
+8890
+--root-path
+/orders/api
+--proxy-headers
+--forwarded-allow-ips
+127.0.0.1</code></pre>
+    </figure>
+    <p>用 Uvicorn 的 <code>--root-path</code> 告知应用外部前缀，避免在应用路由中再注册一遍。已登录时检查 <code>/orders/api/docs</code> 能否加载 <code>/orders/api/openapi.json</code>，再试执行请求。自动生成的斜杠跳转可能包含内部 Host，务必核对 Location。生产环境按需限制文档端点。<a href="https://fastapi.tiangolo.com/advanced/behind-a-proxy/">FastAPI 代理部署</a> · <a href="https://uvicorn.dev/settings/">Uvicorn 设置</a></p>
+    <h3 id="wsgi">Flask 与 Django</h3>
+    <p>使用支持 Windows 的 WSGI 服务器，明确监听 <code>127.0.0.1:8890</code>。若网关移除前缀，应用接到的 PATH_INFO 为 <code>/me</code>，还须让链接生成器知道公开前缀。以下示例假设 Wnginx 是唯一可信的直接代理且已限制后端入口。</p>
+    <figure>
+      <figcaption>Flask · 在 app 创建后设置 ProxyFix</figcaption>
+      <pre><code>from werkzeug.middleware.proxy_fix import ProxyFix
+
+app.wsgi_app = ProxyFix(
+    app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=0, x_prefix=1
+)</code></pre>
+    </figure>
+    <p>Flask 用 <code>url_for()</code> 生成路径。这里 <code>x_prefix=1</code> 使用网关注入的前缀，<code>x_port=0</code> 因为网关没有单独写入 X-Forwarded-Port。配置允许的主机名，按实际链路决定信任哪些头。<a href="https://flask.palletsprojects.com/en/stable/deploying/proxy_fix/">Flask 代理设置</a></p>
+    <figure>
+      <figcaption>Django · settings.py，主机名按部署修改</figcaption>
+      <pre><code>FORCE_SCRIPT_NAME = "/orders/api"
+USE_X_FORWARDED_HOST = True
+ALLOWED_HOSTS = ["127.0.0.1", "orders.example.com"]
+STATIC_URL = "/orders/api/static/"
+SESSION_COOKIE_NAME = "orders_session"
+SESSION_COOKIE_PATH = "/orders/api/"
+CSRF_COOKIE_NAME = "orders_csrf"
+CSRF_COOKIE_PATH = "/orders/api/"</code></pre>
+    </figure>
+    <p>Django 使用 <code>reverse()</code> 生成路径，检查 APPEND_SLASH 与实际 URL 约定。STATIC_URL 只生成地址，生产静态文件仍须由服务器提供，或给收集后的目录另挂 <code>/orders/api/static</code> 并单独选择保护策略。如果父页面需要读取 CSRF Cookie，按实际业务调整 Cookie 范围或通过专用接口获取令牌。不要仅凭 <code>HTTP_X_USER_NAME</code> 自动授予管理权限。<a href="https://docs.djangoproject.com/en/5.2/ref/settings/#force-script-name">Django 设置</a></p>
+    <h3 id="aspnet">ASP.NET Core</h3>
+    <p>使用发布后的 EXE，或直接接入运行端口。若应用没有显式覆盖 Kestrel 监听配置，可在面板环境中设置 <code>ASPNETCORE_URLS=http://127.0.0.1:8890</code>。以下两段选择一段放在 <code>builder.Build()</code> 之后、静态文件与路由匹配之前。两种情况下端点均可注册为 <code>/me</code>。</p>
+    <figure>
+      <figcaption>方案 A · 网关保留前缀</figcaption>
+      <pre><code>app.UsePathBase("/orders/api");
+app.UseRouting();</code></pre>
+    </figure>
+    <figure>
+      <figcaption>方案 B · 网关已移除前缀，单一固定挂载</figcaption>
+      <pre><code>app.Use(async (context, next) =&gt;
+{
+    context.Request.PathBase = new PathString("/orders/api");
+    await next(context);
+});
+app.UseRouting();</code></pre>
+    </figure>
+    <p>已剥离时 <code>UsePathBase</code> 无法从 <code>/me</code> 中再分离出前缀。若转发头中间件已正确设置 PathBase，就不要再手工叠加。按可信地址限制转发头处理，在认证中间件中读取唯一的 <code>Request.Headers["X-User-Name"]</code>，严格解码后建立自己的用户主体，再执行授权。<a href="https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer">ASP.NET Core 反向代理</a> · <a href="https://learn.microsoft.com/en-us/aspnet/core/fundamentals/servers/kestrel/endpoints">Kestrel 监听地址</a></p>
+    <h3 id="spring">Spring Boot</h3>
+    <p>Servlet 应用建议让容器处理完整上下文，关闭“转发时移除路径前缀”和入口补斜杠。受管模式选择本机程序 <code>java.exe</code>，将 <code>-jar</code> 和 JAR 绝对路径分两行作为启动参数。也可接入已运行的服务。</p>
+    <figure>
+      <figcaption>application.properties · Servlet</figcaption>
+      <pre><code>server.address=127.0.0.1
+server.port=8890
+server.servlet.context-path=/orders/api
+server.servlet.session.cookie.name=ORDERSSESSION
+server.servlet.session.cookie.path=/orders/api/</code></pre>
+    </figure>
+    <p>控制器写 <code>@GetMapping("/me")</code>。若是 WebFlux 项目，按框架设置 <code>spring.webflux.base-path=/orders/api</code>，Servlet 专用设置不适用。保留 Spring Security 的业务授权与 CSRF 策略，检查登录、注销和文档地址是否携带正确前缀。<a href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html">Spring Boot 配置项</a></p>
+    <h3 id="go">Go net/http</h3>
+    <p>使用本机程序运行编译后的 EXE。开启移除前缀时，处理器只见 <code>/me</code>。下例假定已有 <code>meHandler</code> 和负责校验账号、执行授权的 <code>requireUser</code> 中间件。需要动态端口时读取 <code>PORT</code>，不要在此模式下再次移除路径。</p>
+    <figure>
+      <figcaption>Go · main 函数内</figcaption>
+      <pre><code>mux := http.NewServeMux()
+mux.HandleFunc("/me", meHandler)
+port := os.Getenv("PORT")
+if port == "" {
+    port = "8890"
+}
+log.Fatal(http.ListenAndServe("127.0.0.1:"+port, requireUser(mux)))</code></pre>
+    </figure>
+    <p>保留前缀时可改用 <code>http.StripPrefix("/orders/api", mux)</code> 包裹已有路由。用 <code>r.Header.Values("X-User-Name")</code> 检查值数量，标准 Base64 解码后验证 UTF-8。<a href="https://pkg.go.dev/net/http#StripPrefix">Go net/http</a></p>
+  </section>
+
+  <section id="deploy">
+    <h2><small>10</small>进程与 ZIP 部署</h2>
+    <h3 id="process">受管程序的启动约定</h3>
+    <p>常规本机服务需填写带盘符的绝对路径，入口必须存在。本机程序的入口须以 <code>.exe</code> 结尾。脚本类型从服务 PATH 中的绝对目录查找 <code>node.exe</code>、<code>bun.exe</code> 或 <code>python.exe</code>，自动先传入脚本路径。工作目录留空时使用入口所在目录。每行一个启动参数，不经命令解释器，不会自动展开 <code>%PORT%</code>、管道、重定向或 <code>&amp;&amp;</code>。</p>
+    <div class="table">
+      <table>
+        <thead><tr><th>变量</th><th>默认注入值</th></tr></thead>
+        <tbody>
+          <tr><td><code>HOST</code></td><td>路径代理为 <code>127.0.0.1</code>。端口跳转为网关实际监听配置地址，可能是 <code>0.0.0.0</code>。</td></tr>
+          <tr><td><code>PORT</code></td><td>配置的后端端口，范围 1–65535，避开网站与管理端口。启动受管服务时检查本机端口占用。</td></tr>
+          <tr><td><code>WNGINX_PREFIX</code></td><td>路径模式为完整公开前缀，例如 <code>/orders/api</code>，无论是否移除前缀。端口跳转为 <code>/</code>。这是进程配置，不能从中获取当前请求的用户。</td></tr>
+          <tr><td><code>WNGINX_DATA_DIR</code></td><td>动态 ZIP 网站的数据目录绝对路径，通常为数据根下的 <code>servers\服务ID\data</code>。普通本机服务需自己安排持久化目录。</td></tr>
+          <tr><td>Python 脚本类型</td><td>另设 <code>PYTHONUNBUFFERED=1</code> 和 <code>PYTHONIOENCODING=utf-8</code>。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>创建子进程时先移除继承的 <code>WNGINX_*</code> 变量，再注入上述默认值，最后应用面板中的 <code>KEY=value</code>。自定义值能覆盖默认值，应用必须真正读取相应变量或设置等效启动参数。接入已有端口不会注入任何变量，也不会启动该进程。环境变量会明文保存到服务配置和可能的备份中。</p>
+    <p>修改运行中受管程序的入口、类型、工作目录、参数、环境、端口、路由模式或路径模式下的前缀会触发重新启动。单改移除前缀、补斜杠、修正 Location 或身份配置通常只更新路由。停止通过 Windows Job Object 结束进程树，没有框架专用的优雅退出流程。以前台进程运行，及时持久化数据，避免仅在退出钩子中保存。</p>
+    <h3 id="package">打包、更新与回退</h3>
+    <ul>
+      <li><strong>静态 ZIP</strong> 应压缩构建输出目录里面的文件，每次上传都要在包根包含 <code>index.html</code> 或 <code>index.htm</code>。如果同时有两者则优先前者。解压到数据目录的 <code>static\服务ID\</code>。</li>
+      <li><strong>动态 ZIP</strong> 的入口和工作目录按包内相对路径填写，工作目录留空为包根。预检只推测启动配置，不运行安装脚本或安装依赖。准备好 Windows 兼容的运行时与依赖。ZIP 部署需要启动时，程序须在 8 秒内监听约定端口，监听成功仍需验证业务健康。</li>
+      <li><strong>包限制</strong> 为压缩包不超过 50 MiB、最多 20,000 个条目、解压后总计不超过 512 MiB。越界、冲突、加密、链接或特殊文件等会被拒绝。只上传可信程序，它们使用运行 Wnginx 的 Windows 用户权限。</li>
+      <li><strong>更新</strong> 默认为增量覆盖，同名替换，旧文件保留。全量只采用新包文件，适合清理过期的前端资源。动态网站更新默认保留旧 <code>data/</code> 并忽略包内整个同名目录，包含新文件。“强制覆盖”配合增量会合并替换，配合全量会丢弃未在包中的旧数据。先做备份。</li>
+      <li><strong>切换</strong> 会短暂停服。旧目录和服务配置备份在 <code>backups\服务ID\备份ID\</code>。失败时系统尝试恢复，检查日志与实际进程状态后再重试。删除服务保留网站文件和备份。默认数据目录为 <code>%LOCALAPPDATA%\Wnginx</code>，可用 <code>--data</code> 指定。</li>
+    </ul>
+    <p class="refs">更多部署操作见 <a href="../README.md">README</a>，实现见 <a href="../Runtime/ProcessManager.cs">ProcessManager.cs</a>、<a href="../ServicePackages.cs">ServicePackages.cs</a> 和 <a href="../Hosting/SiteArchive.cs">SiteArchive.cs</a>。</p>
+  </section>
+
+  <section id="verify">
+    <h2><small>11</small>联调与故障排查</h2>
+    <h3 id="curl">用 curl 对照状态码</h3>
+    <p>以下命令用于第 2 章的两项挂载。浏览器中已登录不会自动给 curl 带上 Cookie。先看原始响应和 Location，不加自动跟随跳转的参数。PowerShell 中使用 <code>curl.exe</code>。</p>
+    <figure>
+      <figcaption>PowerShell · 公开 SPA 与受保护 API</figcaption>
+      <pre><code>$g = "http://127.0.0.1:8080"
+
+# 308，Location 为 /orders/?lang=zh
+curl.exe -i "$g/orders?lang=zh"
+
+# 200，返回根首页。下一条默认带 */*，预期 404
+curl.exe -i -H "Accept: text/html" "$g/orders/42"
+curl.exe -i "$g/orders/42"
+
+# 404，缺失脚本不会变成 HTML。POST 到静态处理器为 405
+curl.exe -i -H "Accept: text/html" "$g/orders/missing.js"
+curl.exe -i -X POST "$g/orders/42"
+
+# 401，API 访客。改成页面导航后为 302，Location 指向应用中心
+curl.exe -i -H "Accept: application/json" "$g/orders/api/me"
+curl.exe -i -H "Sec-Fetch-Dest: document" "$g/orders/api/me"
+
+# 400，路径中不允许编码分隔符
+curl.exe -i --path-as-is "$g/orders/a%2Fb"</code></pre>
+    </figure>
+    <p>完成登录后，在同一浏览器来源的控制台执行下面的只读请求。结果应为当前账号，地址中的 <code>userName</code> 不会覆盖 Header 模式下的账号。注销后再执行应得到 401。排查时避免复制真实票据、Cookie 或完整认证日志。</p>
+    <figure>
+      <figcaption>浏览器控制台 · 核实身份来源</figcaption>
+      <pre><code>fetch("/orders/api/me?userName=ignored", {
+  headers: { Accept: "application/json" }, cache: "no-store"
+}).then(async r =&gt; console.log(r.status, await r.text()));</code></pre>
+    </figure>
+    <h3 id="troubleshooting">按症状排查</h3>
+    <div class="table">
+      <table>
+        <thead><tr><th>观察到的现象</th><th>按顺序检查</th></tr></thead>
+        <tbody>
+          <tr><td>首页正常，深层刷新 404</td><td>先确认命中静态挂载还是上游应用。检查 SPA 开关、根首页、末段扩展名、Accept 与 Fetch Mode。真实目录、保留文件名和上游 404 另按<a href="#static-order">静态处理顺序</a>排查。</td></tr>
+          <tr><td>JS 报 MIME 错误或 JSON 解析到 <code>&lt;</code></td><td>在网络面板查实际 URL、响应类型和跳转链。看是否错到根路径、应用中心登录页或静态首页。检查构建 base 和 API 子挂载，不要用全局回退掩盖 404。</td></tr>
+          <tr><td>入口 307 / 308 循环</td><td>逐跳查看 Location。比较框架与网关的尾斜杠约定、前端是否删除身份参数、外层 TLS 与后端是否反复强制 HTTPS。清除永久跳转缓存再复测。</td></tr>
+          <tr><td>API 路径少了 <code>/api</code> 或多了一层</td><td>对照最长挂载、实际请求路径、<code>X-Forwarded-Prefix</code> 和框架路由表。不要让网关和框架各剥一次。见<a href="#strip">移除前缀示例</a>。</td></tr>
+          <tr><td>已登录仍 401，或返回 302 HTML</td><td>确认是否切换了主机名、协议、端口或浏览器，Cookie 是否允许，是否重启或闲置超时。用<a href="#auth-api">会话接口</a>核实，再查业务自身认证及 Fetch 请求头。</td></tr>
+          <tr><td>用户名乱码或后端 403</td><td>核对挂载是否受保护、传递方式、字段名和编码。中文优先选择标准 Base64 并按 UTF-8 解码。若是认证接口 403，检查 Host、Origin、JSON 类型及 X-Wnginx。</td></tr>
+          <tr><td>503 或 502</td><td>503 先查命中项是否停用、受管程序是否退出。认证接口另查登录域。502 常见于进程尚未监听、端口错、仅监听另一地址或协议不符。检查服务日志里的转发错误和后端标准错误。</td></tr>
+          <tr><td>卡片消失或卡片点开 404</td><td>应用中心检查启用状态、进程和监听端口或静态根目录可用性，不验证应用入口的业务状态。仅实现子接口的 API 可另提供安全的根说明页。</td></tr>
+          <tr><td>其他设备无法访问或跳到错误主机</td><td>确认网站监听地址、网卡、防火墙、后端发出的绝对地址和客户端实际解析的资源地址。端口直达还要从客户端验证目标端口，路径代理则只需让 Wnginx 访问本机上游。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3 id="release">上线前复核</h3>
+    <ol>
+      <li>用普通窗口和无痕窗口分别验证首页、直接深链、刷新、后退、静态资源、懒加载、下载及真实 404。核对最终路径、状态码、Content-Type、Location 与 Cookie 范围。</li>
+      <li>用访客、已登录但无权限用户和有权限用户检查每个挂载。验证注销、跨标签页、网关重启及长期票据恢复。确保同端口没有公开别名，后端无法从非预期网络直接访问。</li>
+      <li>验证 POST 请求体、重复查询参数、编码字符、登录与第三方回调。对 WebSocket 或 SSE 验证握手、闲置重连、身份失效及服务重启。</li>
+      <li>在隔离环境演练停用子服务、端口未就绪、ZIP 增量与全量更新和数据恢复。日志只保留排障必要信息。网关访问日志记录原始路径，不含查询串，应用和外层代理仍可能自行记录账号或凭据。</li>
+    </ol>
+    <h3 id="sources">实现与回归用例</h3>
+    <p>本文的网关规则对应 Wnginx 1.5.0。框架章节给出接入建议，升级框架或更换部署方式时应按所用版本复核。从应用中心打开时，源码链接指向 GitHub 主分支。离线打开时，源码链接需要完整仓库目录，单独保存本页仍可阅读正文和示例。</p>
+    <ul>
+      <li>配置与路由见 <a href="../Configuration.cs">Configuration.cs</a>、<a href="../Services.cs">Services.cs</a>、<a href="../Hosting/Gateway.cs">Gateway.cs</a>，集成用例见 <a href="../tests/smoke.py">smoke.py</a> 和 <a href="../tests/dashboard_checks.py">dashboard_checks.py</a>。</li>
+      <li>静态站点、进程与更新见 <a href="../tests/static_checks.py">static_checks.py</a>、<a href="../tests/process_checks.py">process_checks.py</a>、<a href="../tests/package_checks.py">package_checks.py</a>。</li>
+      <li>身份流程见 <a href="../Dashboard/dashboard.js">应用中心登录与回跳</a>、<a href="../Hosting/LoginEncryption.cs">LoginEncryption.cs</a> 和 <a href="../tests/identity_checks.py">identity_checks.py</a>。仓库的身份集成用例使用临时身份记录，真实域控、网络策略和业务角色需要在目标环境另测。</li>
+    </ul>
+  </section>
+  <footer><span>Wnginx 1.5.0 · 应用与服务开发手册</span><a href="#top">返回页首 ↑</a></footer>
+</main>
+</div>
+<dialog id="finder" aria-label="搜索手册">
+  <form method="dialog">
+    <input type="search" id="search" aria-label="搜索关键词" placeholder="搜索章节、配置项或状态码" autocomplete="off">
+    <button type="submit">关闭</button>
+  </form>
+  <div id="results" aria-label="搜索结果"></div>
+</dialog>
+<script nonce="{{nonce}}">
+"use strict";
+// The gateway publishes only this page. Source files stay in the repository.
+if (location.protocol !== "file:") {
+  for (const link of document.querySelectorAll('a[href^="../"]')) {
+    link.href = "https://github.com/lovespite/wnginx/blob/master/" + link.getAttribute("href").slice(3);
+  }
+}
+for (const table of document.querySelectorAll("table.wide")) {
+  const fields = [...table.tHead.rows[0].cells].map(cell => cell.textContent);
+  for (const row of table.tBodies[0].rows) {
+    for (const cell of row.cells) cell.dataset.field = fields[cell.cellIndex];
+  }
+  table.classList.add("labeled");
+}
+const contents = document.getElementById("contents");
+const compact = matchMedia("(max-width: 900px)");
+function syncContents() {
+  contents.open = !compact.matches;
+}
+syncContents();
+compact.addEventListener("change", syncContents);
+contents.addEventListener("click", event => {
+  if (compact.matches && event.target.closest("a")) contents.open = false;
+});
+
+const chapters = [...document.querySelectorAll("main section")].map(section => ({
+  section, link: contents.querySelector('a[href="#' + section.id + '"]')
+}));
+let current;
+function markChapter() {
+  const position = document.querySelector(".bar").offsetHeight + 45;
+  const active = chapters.findLast(item => item.section.getBoundingClientRect().top <= position);
+  if (current === active) return;
+  current?.link.removeAttribute("aria-current");
+  active?.link.setAttribute("aria-current", "location");
+  current = active;
+}
+markChapter();
+addEventListener("scroll", markChapter, { passive: true });
+addEventListener("resize", markChapter);
+
+const entries = [];
+for (const heading of document.querySelectorAll("h2, h3")) {
+  const id = heading.id || heading.parentElement.id;
+  const title = heading.textContent.replace(/^(\d{2})/, "$1 · ");
+  const parts = [];
+  for (let el = heading.nextElementSibling; el && !el.matches("h2, h3"); el = el.nextElementSibling) {
+    parts.push(el.textContent);
+  }
+  entries.push({ id, title, body: parts.join(" ").replace(/\s+/g, " ").trim() });
+  const anchor = document.createElement("a");
+  anchor.href = "#" + id;
+  anchor.className = "anchor";
+  anchor.textContent = "#";
+  anchor.setAttribute("aria-label", "链接到" + title);
+  heading.prepend(anchor);
+}
+
+const finder = document.getElementById("finder");
+const find = document.getElementById("find");
+const search = document.getElementById("search");
+const results = document.getElementById("results");
+function showResults() {
+  const query = search.value.trim().toLowerCase();
+  const matches = [];
+  for (const item of entries) {
+    const index = item.body.toLowerCase().indexOf(query);
+    const inTitle = item.title.toLowerCase().includes(query);
+    if (!inTitle && index < 0) continue;
+    const link = document.createElement("a");
+    link.href = "#" + item.id;
+    link.textContent = item.title;
+    const snippet = document.createElement("span");
+    const start = Math.max(0, index - 22);
+    snippet.textContent = (start ? "…" : "") + item.body.slice(start, start + 96)
+        + (item.body.length > start + 96 ? "…" : "");
+    link.append(snippet);
+    matches.push({link, inTitle});
+  }
+  matches.sort((a, b) => Number(b.inTitle) - Number(a.inTitle));
+  results.replaceChildren(...matches.map(item => item.link));
+  if (!matches.length) results.textContent = "未找到相关章节，请换一个关键词。";
+  results.scrollTop = 0;
+}
+function openSearch() {
+  if (finder.open) return;
+  search.value = "";
+  showResults();
+  finder.showModal();
+  search.focus();
+}
+find.hidden = false;
+find.addEventListener("click", openSearch);
+search.addEventListener("input", showResults);
+search.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    results.querySelector("a")?.click();
+  }
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    results.querySelector("a")?.focus();
+  }
+});
+results.addEventListener("click", event => {
+  if (event.target.closest("a")) {
+    if (compact.matches) contents.open = false;
+    finder.close();
+  }
+});
+document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    openSearch();
+  }
+});
+const printButton = document.getElementById("print");
+printButton.hidden = false;
+printButton.addEventListener("click", () => window.print());
+
+for (const figure of document.querySelectorAll("figure")) {
+  const code = figure.querySelector("pre code");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "复制";
+  button.setAttribute("aria-live", "polite");
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = "已复制";
+    } catch {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = "已选中，请手动复制";
+    }
+    setTimeout(() => { button.textContent = "复制"; }, 2400);
+  });
+  figure.querySelector("figcaption").append(button);
+}
+</script>
+</body>
+</html>
