@@ -111,7 +111,7 @@
     </section>
   </main>
   <footer class="wrap">
-    <span>Wnginx · 前端 v1.1.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
+    <span>Wnginx · 前端 v1.4.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
     <span>Powered by <a href="mailto:{{supportEmail}}" title="联系技术支持">{{supportEmail}}</a></span>
   </footer>
   <dialog id="editor" aria-labelledby="editor-title">
@@ -148,6 +148,23 @@
         <label class="check" id="slash-label"><input type="checkbox" id="slash">入口自动补尾斜杠（308 跳转，纯 API 可关闭）</label>
         <label class="check" id="rewrite-label"><input type="checkbox" id="rewrite">修正重定向（根路径及指向后端的本机地址）</label>
         <label class="check" id="spa-label"><input type="checkbox" id="spa">启用单页应用回退（index.html）</label>
+        <label class="check" id="directory-browsing-label"><input type="checkbox" id="directory-browsing">允许目录浏览（没有 index.html 时列出文件和子目录）</label>
+        <label class="check"><input type="checkbox" id="require-identity" aria-controls="identity-options">需要身份信息</label>
+        <fieldset id="identity-options" aria-label="传递用户名" hidden disabled>
+          <div class="grid">
+            <label>传递方式<select id="identity-transport" aria-describedby="identity-limit">
+              <option value="query">查询参数（Query）</option>
+              <option value="header" id="identity-header">请求头（Header）</option>
+            </select></label>
+            <label><span id="identity-param-label">查询参数名</span><input class="mono" id="identity-param" required maxlength="64" pattern="[A-Za-z0-9_.\-]{1,64}" title="请输入 1 到 64 个英文字母、数字、下划线、点或连字符" placeholder="userName" spellcheck="false"></label>
+            <label>值类型<select id="identity-encoding">
+              <option value="plain">明文</option><option value="base64">Base64</option>
+            </select></label>
+          </div>
+          <p id="identity-limit" hidden>仅路径代理可以向后端添加请求头。静态目录和端口跳转只能使用查询参数。</p>
+          <p>以账号 alice 登录后的示例 <code id="identity-example"></code></p>
+          <p id="identity-help"></p>
+        </fieldset>
         <div class="preview"><code id="example"></code><p id="base-note"></p></div>
         <label class="check"><input type="checkbox" id="autostart">随 Wnginx 自动启动</label>
       </section>

@@ -6,9 +6,9 @@ namespace Wnginx;
 
 // Public projection only. Never serialize the control panel view or a service config here.
 internal sealed record AppCard(string Title, string Description, string[] Tags, string Icon, string Illustration,
-    string Href, string Mode, string Symbol, string ClickUrl, long Clicks, long Visits, long Heat);
+    string Href, string Mode, string Symbol, string ClickUrl, long Clicks, long Visits, long Heat, bool RequireIdentity);
 
-internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeStore notices, News news)
+internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeStore notices, News news, DashboardAuth auth)
 {
     private const string Base = "/_wnginx";
     public static readonly IReadOnlyDictionary<string, string> Presets = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -30,6 +30,8 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
         Add("index.html", "text/html; charset=utf-8");
         Add("dashboard.css", "text/css; charset=utf-8");
         Add("dashboard.js", "text/javascript; charset=utf-8");
+        Add("credentials.js", "text/javascript; charset=utf-8");
+        Add("vendor/forge.min.js", "text/javascript; charset=utf-8");
         Add("mark.svg", "image/svg+xml");
         foreach (var key in Presets.Keys) Add($"art/{key}.svg", "image/svg+xml");
         return assets;
@@ -49,7 +51,7 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
             c.CardDescription.Trim(), c.Tags, c.CardIcon.Trim(),
             IsPreset(c.CardIllustration) ? $"{Base}/art/{c.CardIllustration}.svg" : c.CardIllustration,
             href, c.RouteMode, DefaultSymbol(c.Kind), $"{Base}/click/{c.Id}",
-            totals.Clicks, totals.Visits, totals.Heat);
+            totals.Clicks, totals.Visits, totals.Heat, c.RequireIdentity);
     }
 
     private AppCard[] List(IPAddress local)
@@ -59,7 +61,7 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
         var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().ToHashSet();
         bool Available(ServiceConfig c)
         {
-            if (c.Kind == "static") return StaticSite.HasIndex(c.Entry);
+            if (c.Kind == "static") return StaticSite.IsAvailable(c.Entry, c.DirectoryBrowsing);
             var ip = c.Redirect ? local : IPAddress.Loopback;
             return listeners.Contains(new IPEndPoint(ip, c.Port)) ||
                    listeners.Contains(new IPEndPoint(IPAddress.Any, c.Port)) ||
@@ -87,6 +89,11 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
         response.Headers["Referrer-Policy"] = "no-referrer";
         response.Headers.ContentSecurityPolicy =
             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+        if (path.StartsWith(Base + "/auth/", StringComparison.Ordinal))
+        {
+            await auth.HandleAsync(context, path[(Base.Length + "/auth/".Length)..]);
+            return;
+        }
         const string click = Base + "/click/";
         if (path.StartsWith(click, StringComparison.Ordinal))
         {

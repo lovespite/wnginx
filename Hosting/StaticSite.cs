@@ -14,13 +14,27 @@ internal static partial class StaticSite
     internal const FileAttributes Blocked = FileAttributes.Hidden | FileAttributes.System |
                                             FileAttributes.ReparsePoint | FileAttributes.Device;
 
-    public static bool HasIndex(string root)
+    // Only a missing index permits listing. An existing but protected index must
+    // never expose its siblings, even when the directory itself is readable.
+    private static FileAttributes? IndexAttributes(string file, bool directoryBrowsing)
+    {
+        try { return File.GetAttributes(file); }
+        catch (FileNotFoundException) when (directoryBrowsing) { return null; }
+    }
+
+    public static bool IsAvailable(string root, bool directoryBrowsing)
     {
         try
         {
-            var file = Path.Join(Path.GetFullPath(root), "index.html");
-            if ((File.GetAttributes(root) & (Blocked | FileAttributes.Directory)) != FileAttributes.Directory ||
-                (File.GetAttributes(file) & (Blocked | FileAttributes.Directory)) != 0) return false;
+            root = Path.GetFullPath(root);
+            if ((File.GetAttributes(root) & (Blocked | FileAttributes.Directory)) != FileAttributes.Directory) return false;
+            var file = Path.Join(root, "index.html");
+            if (IndexAttributes(file, directoryBrowsing) is not { } attributes)
+            {
+                using var directory = OpenDirectory(root);
+                return directory != null;
+            }
+            if ((attributes & (Blocked | FileAttributes.Directory)) != 0) return false;
             using var handle = File.OpenHandle(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             return MatchesOpenedPath(handle, file);
         }
@@ -31,7 +45,7 @@ internal static partial class StaticSite
     }
 
     public static async Task ServeAsync(HttpContext context, string root, PathString path, bool spa,
-        string? contentTypeOverride = null)
+        bool directoryBrowsing = false, string? contentTypeOverride = null)
     {
         var request = context.Request;
         var response = context.Response;
@@ -78,8 +92,14 @@ internal static partial class StaticSite
                             permanent: true, preserveMethod: true);
                         return;
                     }
-                    file = Path.Join(file, "index.html");
-                    attributes = File.GetAttributes(file);
+                    var index = Path.Join(file, "index.html");
+                    if (IndexAttributes(index, directoryBrowsing) is not { } indexAttributes)
+                    {
+                        await ServeDirectoryAsync(context, file, segments.Length > 0);
+                        return;
+                    }
+                    file = index;
+                    attributes = indexAttributes;
                 }
                 else if (value.EndsWith('/')) return;
             }

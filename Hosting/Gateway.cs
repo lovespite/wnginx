@@ -1,20 +1,26 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text;
 using Microsoft.AspNetCore.Http.Features;
 using Yarp.ReverseProxy.Forwarder;
 
 namespace Wnginx;
 
 internal sealed class Gateway(Services services, ProcessManager processes, IHttpForwarder forwarder,
-    TrafficStore traffic, NoticeStore notices, News news) : IDisposable
+    TrafficStore traffic, NoticeStore notices, News news, DashboardAuth auth) : IDisposable
 {
-    private readonly Dashboard _dashboard = new(services, traffic, notices, news);
+    private readonly Dashboard _dashboard = new(services, traffic, notices, news, auth);
     private readonly HttpMessageInvoker _client = new(new SocketsHttpHandler
     {
         UseProxy = false,
         AllowAutoRedirect = false,
         UseCookies = false,
         AutomaticDecompression = DecompressionMethods.None,
+        // HttpClient otherwise restricts request header values to ASCII.
+        // Only opt in the configured identity header, never other app headers.
+        RequestHeaderEncodingSelector = static (key, message) =>
+            message.Options.TryGetValue(ProxyTransform.IdentityHeader, out var name) &&
+            key.Equals(name, StringComparison.OrdinalIgnoreCase) ? Encoding.UTF8 : null,
         ConnectTimeout = TimeSpan.FromSeconds(5),
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     });
@@ -52,10 +58,36 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
                 return;
             }
             var exact = mount.Depth > 0 && path == config.Prefix;
-            if (exact && !config.Redirect && (config.Kind == "static" || config.RedirectSlash))
+            var addSlash = exact && !config.Redirect && (config.Kind == "static" || config.RedirectSlash);
+            string? identityHeaderValue = null;
+            var showIdentityQuery = false;
+            if (config.RequireIdentity)
             {
-                response.Redirect(config.Prefix + "/" + request.QueryString.ToUriComponent(),
-                    permanent: true, preserveMethod: true);
+                response.Headers.CacheControl = "no-store";
+                response.Headers["Referrer-Policy"] = "no-referrer";
+                var page = IsPageView(request, config.Prefix, navigation: true);
+                if (auth.User(request) is not { } name)
+                {
+                    if (page) response.Redirect("/_wnginx/?login=" + Uri.EscapeDataString(target));
+                    else response.StatusCode = 401;
+                    return;
+                }
+                var value = config.IdentityEncoding == "base64"
+                    ? Convert.ToBase64String(Encoding.UTF8.GetBytes(name)) : name;
+                if (config.IdentityTransport == "header") identityHeaderValue = value;
+                else
+                {
+                    var identityQuery = IdentityQuery(request.QueryString, config.IdentityParam, value);
+                    // Direct-port redirects already have a final Location below.
+                    showIdentityQuery = !config.Redirect && page && request.QueryString.Value != identityQuery;
+                    request.QueryString = new QueryString(identityQuery);
+                    target = raw + identityQuery;
+                }
+            }
+            if (addSlash || showIdentityQuery)
+            {
+                response.Redirect((addSlash ? config.Prefix + "/" : raw) + request.QueryString.ToUriComponent(),
+                    permanent: !config.RequireIdentity, preserveMethod: true);
                 return;
             }
 
@@ -65,7 +97,7 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
                 if (config.Kind == "static")
                 {
                     var suffix = mount.Depth == 0 ? request.Path : new PathString(path[config.Prefix.Length..]);
-                    await StaticSite.ServeAsync(context, config.Entry, suffix, config.Spa);
+                    await StaticSite.ServeAsync(context, config.Entry, suffix, config.Spa, config.DirectoryBrowsing);
                 }
                 else
                 {
@@ -99,7 +131,7 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
                         if (IsPageView(request, config.Prefix)) traffic.Visit(config.Id);
                         return;
                     }
-                    var transformer = new ProxyTransform(mount, upstreamTarget);
+                    var transformer = new ProxyTransform(mount, upstreamTarget, identityHeaderValue);
                     var error = await forwarder.SendAsync(context, mount.Destination, _client, Options, transformer,
                         context.RequestAborted);
                     if (error != ForwarderError.None)
@@ -120,19 +152,44 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
         response.StatusCode = 404;
     }
 
+    // Replace all supplied copies, including encoded names, but leave every
+    // unrelated query component in its original order and byte representation.
+    private static string IdentityQuery(QueryString query, string parameter, string value)
+    {
+        var result = new StringBuilder("?");
+        if (query.Value is { Length: > 1 } raw)
+        {
+            foreach (var pair in raw[1..].Split('&'))
+            {
+                var separator = pair.IndexOf('=');
+                var key = WebUtility.UrlDecode(separator < 0 ? pair : pair[..separator]);
+                if (!string.Equals(key, parameter, StringComparison.OrdinalIgnoreCase))
+                    result.Append(pair).Append('&');
+            }
+        }
+        return result.Append(parameter).Append('=').Append(Uri.EscapeDataString(value)).ToString();
+    }
+
     // Page views are distinct from raw request volume. Avoid inflating a visit with
     // favicon, API, script, prefetch or thumbnail requests from the same page.
-    private static bool IsPageView(HttpRequest request, string prefix)
+    private static bool IsPageView(HttpRequest request, string prefix, bool navigation = false)
     {
         if (!HttpMethods.IsGet(request.Method) ||
             request.Headers["Sec-Purpose"].ToString().Contains("prefetch", StringComparison.OrdinalIgnoreCase) ||
             request.Headers["Purpose"] == "prefetch") return false;
         if (request.Headers.TryGetValue("Sec-Fetch-Dest", out var destination))
             return destination == "document";
-        if (request.Headers.TryGetValue("Sec-Fetch-Mode", out var mode) && mode != "navigate") return false;
+        if (request.Headers.TryGetValue("Sec-Fetch-Mode", out var mode))
+        {
+            if (mode != "navigate") return false;
+            if (navigation) return true;
+        }
+        var html = request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
+        // A bare entry GET is counted for traffic statistics, but an explicit
+        // non-HTML client must receive 401 instead of a login page.
+        if (navigation && request.Headers.Accept.Count > 0) return html;
         var path = request.Path.Value!;
-        return path == prefix || path == prefix + "/" ||
-            request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
+        return path == prefix || path == prefix + "/" || html;
     }
 
     // Reject path syntax that different layers might interpret differently.
@@ -163,20 +220,37 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
     public void Dispose() => _client.Dispose();
 }
 
-internal sealed class ProxyTransform(Mount mount, string target) : HttpTransformer
+internal sealed class ProxyTransform(Mount mount, string target, string? identityHeaderValue) : HttpTransformer
 {
+    public static readonly HttpRequestOptionsKey<string> IdentityHeader = new("Wnginx.IdentityHeader");
+
     public override async ValueTask TransformRequestAsync(HttpContext context, HttpRequestMessage proxy,
         string destinationPrefix, CancellationToken cancellationToken)
     {
         await base.TransformRequestAsync(context, proxy, destinationPrefix, cancellationToken);
         proxy.RequestUri = new Uri(destinationPrefix + target, UriKind.Absolute);
         var headers = proxy.Headers;
+        // A gateway cookie must not be forwarded to any upstream, including
+        // public mounts. Keep the app's own cookies intact.
+        if (headers.TryGetValues("Cookie", out var cookies))
+        {
+            var parts = cookies.SelectMany(value => value.Split(';', StringSplitOptions.TrimEntries)).ToArray();
+            var kept = parts.Where(p => !p.StartsWith(IdentitySessions.CookiePrefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (kept.Length != parts.Length)
+            {
+                headers.Remove("Cookie");
+                if (kept.Length != 0) headers.TryAddWithoutValidation("Cookie", string.Join("; ", kept));
+            }
+        }
         headers.Host = null;
         headers.Remove("Forwarded");
         headers.Remove("X-Real-IP");
+        // CGI-style backends may map both X-User and X_User to HTTP_X_USER.
+        var identityKey = identityHeaderValue == null ? null : mount.Config.IdentityParam.Replace('_', '-');
         foreach (string key in headers.Select(p => p.Key).Where(k =>
             k.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase) ||
-            k.StartsWith("X-Original-", StringComparison.OrdinalIgnoreCase)).ToArray())
+            k.StartsWith("X-Original-", StringComparison.OrdinalIgnoreCase) ||
+            (identityKey != null && k.Replace('_', '-').Equals(identityKey, StringComparison.OrdinalIgnoreCase))).ToArray())
             headers.Remove(key);
         if (context.Connection.RemoteIpAddress is { } ip)
             headers.TryAddWithoutValidation("X-Forwarded-For", ip.ToString());
@@ -184,6 +258,12 @@ internal sealed class ProxyTransform(Mount mount, string target) : HttpTransform
         headers.TryAddWithoutValidation("X-Forwarded-Proto", context.Request.Scheme);
         if (mount.Config.StripPrefix && mount.Depth > 0)
             headers.TryAddWithoutValidation("X-Forwarded-Prefix", mount.Config.Prefix);
+        if (identityHeaderValue != null)
+        {
+            var name = mount.Config.IdentityParam;
+            headers.Add(name, identityHeaderValue);
+            proxy.Options.Set(IdentityHeader, name);
+        }
     }
 
     public override async ValueTask<bool> TransformResponseAsync(HttpContext context, HttpResponseMessage? upstream,
@@ -191,6 +271,14 @@ internal sealed class ProxyTransform(Mount mount, string target) : HttpTransform
     {
         var relay = await base.TransformResponseAsync(context, upstream, cancellationToken);
         var headers = context.Response.Headers;
+        if (mount.Config.RequireIdentity)
+        {
+            headers.CacheControl = "no-store";
+            headers["Referrer-Policy"] = "no-referrer";
+        }
+        if (headers.SetCookie.Count > 0)
+            headers.SetCookie = headers.SetCookie.Where(value => value != null &&
+                !value.TrimStart().StartsWith(IdentitySessions.CookiePrefix, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (mount.Config.RewriteLocation && headers.Location.Count == 1 &&
             headers.Location[0] is { Length: > 0 } location)
         {

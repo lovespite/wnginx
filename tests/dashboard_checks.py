@@ -12,7 +12,7 @@ import time
 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 PNG_URL = "data:image/png;base64," + PNG
-FIELDS = {"title", "description", "icon", "illustration", "href", "mode", "tags",
+FIELDS = {"title", "description", "icon", "illustration", "href", "mode", "tags", "requireIdentity",
           "clickUrl", "clicks", "visits", "heat"}
 CLICK_HEADERS = {"X-Wnginx-Click": "1"}
 
@@ -87,6 +87,7 @@ def check_dashboard(workdir: Path, admin, request, upstream: int, public: int, p
             assert isinstance(result, list), type(result)
             for card in result:
                 assert FIELDS <= set(card) <= FIELDS | {"symbol"}, card.keys()
+                assert card["requireIdentity"] is False
                 assert isinstance(card["tags"], list) and all(isinstance(t, str) for t in card["tags"])
                 assert isinstance(card["clickUrl"], str) and card["clickUrl"].startswith("/_wnginx/")
                 for key in ("clicks", "visits", "heat"):

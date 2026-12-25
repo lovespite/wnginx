@@ -160,6 +160,12 @@ form p { font-size: 13px }
 #form-error { margin: 0 24px 18px }
 #path-help, .hint { margin-top: -9px }
 #routing { gap: 13px }
+#identity-options { margin: 0; padding: 0 0 0 21px; min-width: 0; border: 0; border-left: 3px solid var(--line); overflow-wrap: anywhere }
+#identity-options .grid { margin-bottom: 7px }
+@media (min-width: 621px) {
+  #identity-options .grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, .8fr) }
+}
+#identity-example { color: var(--accent) }
 .preview { padding: 12px 14px; background: #eef7f4; border-radius: 8px; overflow-wrap: anywhere }
 .preview code { color: #125f50 }
 .preview p { margin-top: 4px; color: #426660 }

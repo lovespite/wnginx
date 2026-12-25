@@ -47,6 +47,26 @@ internal sealed record ServiceConfig
     public bool RedirectSlash { get; init; } = true;
     public bool RewriteLocation { get; init; } = true;
     public bool Spa { get; init; }
+    public bool DirectoryBrowsing { get; init; }
+    public bool RequireIdentity { get; init; }
+    public string IdentityTransport { get; init; } = "query";
+    public string IdentityParam
+    {
+        get => field ?? (IdentityTransport == "header" ? "X-User-Name" : "userName");
+        init => field = value ?? throw new ArgumentException("请填写身份参数名。");
+    }
+    public string IdentityEncoding { get; init; } = "plain";
+
+    // Keep HTTP framing, credentials and gateway routing headers under the
+    // control of HTTP and the proxy, regardless of the configured casing.
+    private static readonly HashSet<string> ReservedHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Host", "Connection", "Keep-Alive", "Transfer-Encoding", "TE", "Trailer", "Upgrade", "Expect",
+        "Authorization", "Cookie", "Set-Cookie", "Origin", "Referer", "Forwarded", "X-Real-IP",
+        "Accept", "Accept-Encoding", "Accept-Language", "User-Agent", "Range", "X-HTTP-Method-Override",
+        "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Prefix", "X-Forwarded-Port",
+        "X-Original-URL", "X-Rewrite-URL", "Allow", "Expires", "Last-Modified"
+    };
 
     [JsonIgnore] public bool Managed => Kind is "bun" or "node" or "python" or "exe";
     [JsonIgnore] public bool Redirect => RouteMode == "redirect";
@@ -69,6 +89,27 @@ internal sealed record ServiceConfig
             throw new ArgumentException("不支持此服务类型。");
         if (RouteMode is not ("path" or "redirect") || (Redirect && Kind == "static"))
             throw new ArgumentException("请选择路径代理或端口直达。静态目录只能使用路径模式。");
+        if (DirectoryBrowsing && Kind != "static")
+            throw new ArgumentException("只有静态目录可以开启目录浏览。");
+        if (IdentityTransport is not ("query" or "header"))
+            throw new ArgumentException("身份传递方式请选择 Query 或 Header。");
+        if (IdentityParam.Length is < 1 or > 64 ||
+            IdentityParam.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')))
+            throw new ArgumentException("身份参数名限 1 到 64 个英文字母、数字、下划线、点或连字符。");
+        if (IdentityTransport == "header")
+        {
+            if (RequireIdentity && (Kind == "static" || Redirect))
+                throw new ArgumentException("只有路径代理支持通过 Header 传递身份。静态目录和端口直达请使用 Query。");
+            var header = IdentityParam.Replace('_', '-');
+            if (ReservedHeaders.Contains(header) ||
+                header.StartsWith("Content-", StringComparison.OrdinalIgnoreCase) ||
+                header.StartsWith("Proxy-", StringComparison.OrdinalIgnoreCase) ||
+                header.StartsWith("Sec-", StringComparison.OrdinalIgnoreCase) ||
+                header.StartsWith("If-", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("此请求头由 HTTP 或网关使用，请填写自定义请求头名称，例如 X-User-Name。");
+        }
+        if (IdentityEncoding is not ("plain" or "base64"))
+            throw new ArgumentException("身份参数值请选择明文或 Base64。");
         if (CardTitle is null or { Length: > 100 } || CardTitle.Any(char.IsControl) ||
             CardDescription is null or { Length: > 240 } ||
             CardDescription.Any(c => char.IsControl(c) && c is not ('\r' or '\n')) ||
@@ -145,6 +186,11 @@ internal sealed class ApplyException(string message, Exception cause) : InvalidO
 [JsonSerializable(typeof(TaskChange))]
 [JsonSerializable(typeof(LogView))]
 [JsonSerializable(typeof(ApiError))]
+[JsonSerializable(typeof(LoginKey))]
+[JsonSerializable(typeof(EncryptedLogin))]
+[JsonSerializable(typeof(LoginCredentials))]
+[JsonSerializable(typeof(SessionRequest))]
+[JsonSerializable(typeof(DashboardIdentity))]
 internal partial class AppJson : JsonSerializerContext;
 
 internal static class Files

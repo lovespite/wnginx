@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from static_checks import check_static
 from process_checks import check_processes
 from dashboard_checks import check_dashboard, PNG_URL
+from identity_checks import check_identity, check_unconfigured_login
 from news_checks import check_news, read_news
 from web_checks import stage_install, check_web_assets
 
@@ -64,6 +65,7 @@ class Backend(BaseHTTPRequestHandler):
             "path": self.path, "method": self.command,
             "body": self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode(),
             "headers": {k.lower(): v for k, v in self.headers.items()},
+            "headerValues": {k.lower(): self.headers.get_all(k) for k in self.headers},
         }).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
@@ -119,10 +121,13 @@ def suite(folder: Path, upstream: int):
     assert f'--news-dir "{news}"' in task.findtext(".//{*}Arguments")
     print("PASS current-user task XML (no task installed)")
 
-    def run(*extra, remote_admin=None, news_env=None):
+    def run(*extra, remote_admin=None, news_env=None, ldap_domain=None):
         env = os.environ.copy()
         env.pop("WNGINX_ALLOW_REMOTE_ADMIN", None)
         env.pop("WNGINX_NEWS_DIR", None)
+        env.pop("WNGINX_LDAP_DOMAIN", None)
+        if ldap_domain is not None:
+            env["WNGINX_LDAP_DOMAIN"] = ldap_domain
         if news_env is not None:
             env["WNGINX_NEWS_DIR"] = str(news_env)
         if remote_admin is not None:
@@ -190,6 +195,7 @@ def suite(folder: Path, upstream: int):
         assert admin("GET", "/api/state")["services"] == []
         print("PASS panel Basic Auth, host/origin controls and separate listeners")
         check_news(news, request)
+        check_unconfigured_login(request)
         check_dashboard(folder, admin, request, upstream, public, panel, panel_request)
         print("PASS application dashboard, metadata isolation, availability and 307 direct routes")
         check_static(folder, admin, request)
@@ -269,6 +275,8 @@ def suite(folder: Path, upstream: int):
             admin("POST", "/api/notice", dict(saved_notice, html=html), expected=400)
     finally:
         stop(process)
+
+    check_identity(folder, run, stop, admin, request, upstream)
 
     # A second loopback address exercises the wildcard listener without sending credentials off-machine.
     other = "127.0.0.2"

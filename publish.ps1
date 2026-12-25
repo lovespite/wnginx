@@ -30,7 +30,7 @@ $entries = [ordered]@{
 foreach ($file in $webFiles) {
     $entries[$file.Identity.Replace('\', '/')] = Join-Path $output $file.Identity
 }
-foreach ($package in @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.AspNetCore.App.Runtime.win-x64','System.IO.Hashing')) {
+foreach ($package in @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.AspNetCore.App.Runtime.win-x64','System.IO.Hashing','System.DirectoryServices.Protocols')) {
     $id = ($assets.libraries.PSObject.Properties.Name | Where-Object { $_ -like "$package/*" } | Select-Object -First 1)
     if (-not $id) {
         $runtime = $assets.project.frameworks.PSObject.Properties.Value.downloadDependencies |
@@ -40,7 +40,10 @@ foreach ($package in @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.AspNet
     }
     $folder = $roots | ForEach-Object { Join-Path $_ $id } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     foreach ($file in @('LICENSE.txt','THIRD-PARTY-NOTICES.txt')) {
-        $entries["notices/$package/$file"] = Join-Path $folder $file
+        # The LDAP package ships notices and declares the same .NET MIT license in its nuspec.
+        $entries["notices/$package/$file"] = if ($package -eq 'System.DirectoryServices.Protocols' -and $file -eq 'LICENSE.txt') {
+            $entries['notices/Microsoft.NETCore.App.Runtime.win-x64/LICENSE.txt']
+        } else { Join-Path $folder $file }
     }
 }
 # YARP 2.3.0 uses the .NET Foundation MIT license.

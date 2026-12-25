@@ -6,6 +6,7 @@
   <title>Wnginx · 应用中心</title>
   <link rel="icon" href="/_wnginx/mark.svg">
   <link rel="stylesheet" href="/_wnginx/dashboard.css">
+  <script src="/_wnginx/credentials.js" defer></script>
   <script src="/_wnginx/dashboard.js" defer></script>
 </head>
 <body>
@@ -13,6 +14,7 @@
     <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.2"/><path d="m16 16 5 5"/></symbol>
     <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M4.4 8a8.3 8.3 0 0 1 14.5-1L21 10m0-6v6h-6M19.6 16a8.3 8.3 0 0 1-14.5 1L3 14m6 0H3v6"/></symbol>
     <symbol id="server-icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.5M7 17.5h.5"/></symbol>
+    <symbol id="lock-icon" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></symbol>
     <symbol id="open-icon" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
     <symbol id="star-icon" viewBox="0 0 24 24"><path d="m12 2.4 3 6.3 7 .9-5.1 4.9 1.3 7-6.2-3.4-6.2 3.4 1.3-7L2 9.6l7-.9z"/></symbol>
     <symbol id="eye-icon" viewBox="0 0 24 24"><path d="M2 12S5 5 12 5s10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -33,6 +35,10 @@
       <a class="brand" href="/_wnginx/"><img src="/_wnginx/mark.svg" width="32" height="32" alt="">Wnginx</a>
       <div class="host"><svg class="icon"><use href="#server-icon"/></svg><span id="address"></span></div>
       <button id="refresh" type="button" aria-label="刷新应用列表" title="刷新应用列表"><svg class="icon"><use href="#refresh-icon"/></svg></button>
+      <div class="account">
+        <span id="identity" aria-live="polite">访客</span>
+        <button id="auth-action" type="button" disabled>登录</button>
+      </div>
     </div>
   </header>
   <main class="wrap">
@@ -79,7 +85,7 @@
     <div id="news-links"></div>
   </section>
   <footer class="wrap">
-    <span>Wnginx · 前端 v1.1.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
+    <span>Wnginx · 前端 v1.3.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
     <span>Powered by <a href="mailto:{{supportEmail}}" title="联系技术支持">{{supportEmail}}</a></span>
   </footer>
   <dialog id="popup" aria-labelledby="popup-title">
@@ -92,9 +98,31 @@
     </div>
     <button id="acknowledge" type="button" autofocus>知道了</button>
   </dialog>
+  <dialog id="login" aria-labelledby="login-title" aria-describedby="login-hint">
+    <form id="login-form" method="post">
+      <div class="popup-heading">
+        <div class="notice-icon"><svg class="icon" aria-hidden="true"><use href="#lock-icon"/></svg></div>
+        <h2 id="login-title">登录应用中心</h2>
+      </div>
+      <p id="login-hint"></p>
+      <label>域账号
+        <input id="user-name" type="text" title="域账号" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="yao_xiaoming" required autofocus>
+      </label>
+      <label>密码
+        <input id="password" type="password" autocomplete="current-password" required>
+      </label>
+      <label class="remember"><input id="remember" type="checkbox" checked>记住账号，下次免登录</label>
+      <p id="login-error" role="alert"></p>
+      <div class="actions">
+        <button id="cancel-login" type="button">取消</button>
+        <button id="submit-login" type="submit">登录</button>
+      </div>
+    </form>
+  </dialog>
   <template id="card">
     <article class="card">
       <a class="entry"></a>
+      <span class="lock" aria-hidden="true" hidden><svg class="icon"><use href="#lock-icon"/></svg></span>
       <div class="banner"><img alt="" loading="lazy" decoding="async"></div>
       <div class="content">
         <div class="avatar" aria-hidden="true"></div>
@@ -108,7 +136,7 @@
           </div>
         </div>
       </div>
-    <button type="button" class="favorite" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#star-icon"/></svg></button>
+      <button type="button" class="favorite" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#star-icon"/></svg></button>
     </article>
   </template>
 </body>

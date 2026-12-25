@@ -4,6 +4,9 @@ const byId = id => document.getElementById(id);
 const cards = byId("cards"), search = byId("search");
 const tagOptions = byId("tag-options"), moreTags = byId("more-tags");
 const popup = byId("popup");
+const login = byId("login"), loginForm = byId("login-form"), authAction = byId("auth-action");
+const identityKey = "wnginx.identity.v1";
+let userName = "", pendingApp, identityChannel;
 const selectedTags = new Set();
 const expandedCards = new Set();
 const tagLimit = 8;
@@ -18,6 +21,167 @@ function toast(text) {
   byId("notice").textContent = text;
   noticeTimeout = setTimeout(() => byId("notice").textContent = "", 1900);
 }
+
+function savedToken() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(identityKey));
+    if (typeof saved?.token === "string") return saved.token;
+  } catch {}
+  return null;
+}
+
+function setAccount(name) {
+  userName = name;
+  byId("identity").textContent = name || "访客";
+  byId("identity").title = name;
+  authAction.textContent = name ? "注销" : "登录";
+}
+
+function saveAccount(name, token) {
+  setAccount(name);
+  try {
+    if (token) localStorage.setItem(identityKey, JSON.stringify({userName:name, token}));
+    else localStorage.removeItem(identityKey);
+  } catch {
+    toast("浏览器存储不可用，无法更新记住的账号");
+  }
+  identityChannel?.postMessage("changed");
+}
+
+async function auth(action, body) {
+  const response = await fetch("/_wnginx/auth/" + action, {
+    method:"POST", headers:{"Content-Type":"application/json", "X-Wnginx":"1"},
+    body:JSON.stringify(body), cache:"no-store", redirect:"error",
+    signal:AbortSignal.timeout(action === "login" ? 30000 : 8000)
+  });
+  if (response.status === 204) return;
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.userName) {
+    const error = new Error(data?.error || "身份验证失败，请稍后重试。");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function restoreSession() {
+  // Only the gateway can confirm the identity. Never trust a locally edited name.
+  const token = savedToken();
+  try {
+    const session = await auth("session", {token});
+    setAccount(session.userName);
+  } catch (error) {
+    if (error.status !== 401) return toast("暂时无法确认登录状态，请刷新重试");
+    setAccount("");
+    try { if (token && token === savedToken()) localStorage.removeItem(identityKey); } catch {}
+  }
+}
+
+function openLogin(item) {
+  pendingApp = item;
+  byId("login-hint").textContent = item?.title ? "登录后继续访问「" + item.title + "」。" :
+    item ? "此应用需要身份信息，请先登录。" : "可输入域账号、邮箱或「域名\\账号」。";
+  byId("login-error").textContent = "";
+  login.showModal();
+}
+
+// Direct links can return to an app after login, never to another origin or
+// back into the dashboard's own endpoints. Consume the target only once.
+function loginDestination() {
+  if (location.pathname !== "/_wnginx/") return;
+  const path = new URLSearchParams(location.search).get("login");
+  if (!path) return;
+  const hash = location.hash;
+  history.replaceState(null, "", location.pathname);
+  if (!path.startsWith("/") || path.startsWith("//") || /[\\\x00-\x1f]/.test(path)) return;
+  try {
+    const url = new URL(path, location.origin);
+    const decoded = decodeURIComponent(url.pathname);
+    if (url.origin !== location.origin || decoded.includes("\\") ||
+        decoded.startsWith("//") || /^\/_wnginx(?:\/|$)/.test(decoded)) return;
+    if (!url.hash) url.hash = hash;
+    return {href:url.href};
+  } catch {}
+}
+
+async function initializeAccount() {
+  const target = loginDestination();
+  await restoreSession();
+  authAction.disabled = false;
+  if (!target) return;
+  if (!userName) return openLogin(target);
+  try {
+    // A browser that blocks session cookies must not enter a redirect loop.
+    await auth("session", {token:null});
+    location.replace(target.href);
+  } catch {
+    toast("请允许浏览器使用 Cookie 后再访问此应用");
+  }
+}
+
+authAction.onclick = async () => {
+  if (!userName) return openLogin();
+  authAction.disabled = true;
+  try {
+    await auth("logout", {token:savedToken()});
+    saveAccount("", null);
+  } catch {
+    toast("未能注销，请重试");
+  } finally {
+    authAction.disabled = false;
+  }
+};
+byId("cancel-login").onclick = () => login.close();
+login.oncancel = event => { if (byId("submit-login").disabled) event.preventDefault(); };
+login.onclose = () => {
+  loginForm.reset();
+  pendingApp = null;
+};
+function normalizeAccount() {
+  const input = byId("user-name");
+  const name = accountName(input.value);
+  if (name) input.value = name;
+  return name;
+}
+byId("user-name").onblur = normalizeAccount;
+loginForm.onsubmit = async event => {
+  event.preventDefault();
+  const submit = byId("submit-login"), password = byId("password"), error = byId("login-error");
+  const name = normalizeAccount(), remember = byId("remember").checked;
+  if (submit.disabled) return;
+  if (!name) {
+    error.textContent = "请输入有效的域账号。";
+    return byId("user-name").focus();
+  }
+  error.textContent = "";
+  submit.disabled = byId("cancel-login").disabled = true;
+  submit.textContent = "登录中…";
+  try {
+    let encrypted;
+    try {
+      encrypted = await encryptCredentials(name, password.value);
+    } catch (failure) {
+      error.textContent = failure.loginError || "无法加密登录信息，请刷新页面后重试。";
+      return;
+    }
+    const result = await auth("login", {...encrypted, remember});
+    saveAccount(result.userName, remember ? result.token : null);
+    const target = pendingApp;
+    login.close();
+    if (target) {
+      if (target.clickUrl) trackClick(target);
+      location.assign(target.href);
+    }
+  } catch (failure) {
+    error.textContent = failure.status ? failure.message : "暂时无法登录，请检查网络后重试。";
+    password.focus();
+  } finally {
+    password.value = "";
+    submit.disabled = byId("cancel-login").disabled = false;
+    submit.textContent = "登录";
+  }
+};
+
 function loadFavorites() {
   try {
     const saved = JSON.parse(localStorage.getItem(favoriteKey));
@@ -139,8 +303,16 @@ function buildCard(item) {
   const card = byId("card").content.firstElementChild.cloneNode(true);
   const link = card.querySelector(".entry");
   link.href = item.href;
-  link.onclick = () => trackClick(item);
-  link.onauxclick = event => { if (event.button === 1) trackClick(item); };
+  card.querySelector(".lock").hidden = !item.requireIdentity;
+  link.onclick = link.onauxclick = async event => {
+    if (event.type === "auxclick" && event.button !== 1) return;
+    if (!item.requireIdentity || userName) return trackClick(item);
+    event.preventDefault();
+    await accountReady;
+    if (!userName) return openLogin(item);
+    trackClick(item);
+    location.assign(item.href);
+  };
   const favorite = card.querySelector(".favorite");
   const pinned = favorites.has(item.clickUrl);
   favorite.setAttribute("aria-pressed", String(pinned));
@@ -155,8 +327,9 @@ function buildCard(item) {
     counter.title = label + " " + value + " 次" + (name === "visits" ? "，近 7 天 " + item.heat + " 次" : "");
     counter.setAttribute("aria-label", counter.title);
   }
-  link.title = [item.title, item.description, item.href].filter(Boolean).join("\n");
-  link.setAttribute("aria-label", item.title);
+  const label = item.title + (item.requireIdentity ? "（需要身份信息）" : "");
+  link.title = [label, item.description, item.href].filter(Boolean).join("\n");
+  link.setAttribute("aria-label", label);
   card.querySelector("h2").textContent = item.title;
   card.querySelector("p").textContent = item.description;
   addCardTags(card.querySelector(".card-tags"), item);
@@ -288,7 +461,9 @@ function showNotice(data) {
   lastNotice = snapshot;
 }
 
-function showPopup(data) {
+async function showPopup(data) {
+  await accountReady;
+  if (login.open) return;
   // Only check on page entry. A failed request can retry at the next refresh.
   checkPopup = false;
   if (!data.enabled || !data.publicationId) return popup.close();
@@ -383,7 +558,7 @@ moreTags.onclick = () => {
 byId("clear").onclick = () => { search.value = ""; selectedTags.clear(); applyTags(); search.focus(); };
 search.oninput = filter;
 document.addEventListener("keydown", event => {
-  if (popup.open) return;
+  if (popup.open || login.open) return;
   if (event.key === "/" && event.target !== search && !(event.ctrlKey || event.altKey || event.metaKey)) {
     event.preventDefault();
     search.focus();
@@ -393,12 +568,19 @@ document.addEventListener("keydown", event => {
 });
 window.addEventListener("storage", event => {
   if (event.key === popupKey && event.newValue) popup.close();
+  if (!identityChannel && (event.key === identityKey || event.key == null)) restoreSession();
   if (event.key === favoriteKey || event.key == null) { favorites = loadFavorites(); renderCards(); }
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 window.addEventListener("pageshow", event => {
-  if (event.persisted) { checkPopup = true; refresh(); }
+  if (event.persisted) { checkPopup = true; restoreSession(); refresh(); }
 });
+try {
+  // A session-only login has no localStorage write to notify other tabs.
+  identityChannel = new BroadcastChannel(identityKey);
+  identityChannel.onmessage = restoreSession;
+} catch {}
+const accountReady = initializeAccount();
 try { setLayout(localStorage.getItem("wnginx.layout") === "list"); } catch {}
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 15000);

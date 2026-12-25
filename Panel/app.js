@@ -140,7 +140,7 @@ function serviceRow(service, query) {
   const target = c.kind === "static" ? c.entry : (direct ? "网关 IP:" : "127.0.0.1:") + c.port;
   const address = element("code", "truncate", target);
   address.title = target;
-  const hint = c.kind === "static" ? (c.spa ? "单页应用" : "静态文件")
+  const hint = c.kind === "static" ? (c.spa ? "单页应用" : "静态文件") + (c.directoryBrowsing ? " · 目录浏览" : "")
     : direct ? "307 端口跳转" : c.prefix === "/" ? "根路径" : c.stripPrefix ? "移除前缀" : "保留前缀";
   row.insertCell().append(address, element("small", "", hint));
   row.insertCell().append(stats(service));
@@ -382,6 +382,33 @@ tagInput.onpaste = event => {
 };
 $("tag-add").onclick = () => { commitTags(); tagInput.focus(); };
 
+// Keep each draft name while switching transports or temporarily changing the route.
+const identityDefaults = { query: "userName", header: "X-User-Name" };
+let preferredTransport, identityNames;
+$("identity-transport").oninput = event => { preferredTransport = event.target.value; };
+$("identity-param").oninput = event => { identityNames[$("identity-transport").value] = event.target.value; };
+
+function updateIdentityOptions(files, direct, prefix) {
+  $("identity-options").hidden = $("identity-options").disabled = !$("require-identity").checked;
+  const transport = files || direct ? "query" : preferredTransport;
+  const header = transport === "header";
+  $("identity-header").disabled = files || direct;
+  $("identity-limit").hidden = !files && !direct;
+  $("identity-transport").value = transport;
+  $("identity-param-label").textContent = header ? "请求头名称" : "查询参数名";
+  $("identity-param").placeholder = identityDefaults[transport];
+  $("identity-param").value = identityNames[transport];
+  const path = prefix + (!prefix || files || direct || $("slash").checked ? "/" : "");
+  const name = identityNames[transport] || identityDefaults[transport];
+  const encoded = $("identity-encoding").value === "base64";
+  const value = encoded ? btoa("alice") : "alice";
+  $("identity-example").textContent = header ? name + ": " + value : path + "?" + new URLSearchParams([[name, value]]);
+  $("identity-help").textContent = !header
+    ? "用户名可能出现在浏览器历史记录和服务日志中。Base64 不提供加密保护。"
+    : encoded ? "请在后端将请求头的值用 Base64 解码，再按 UTF-8 读取用户名。"
+    : "明文用户名按 UTF-8 传递。如果后端只支持 ASCII 请求头，请选择 Base64。";
+}
+
 function openEditor(config = {}, kind = "node") {
   editing = config;
   $("editor-title").textContent = config.id ? "编辑服务" : kind === "static" ? "挂载静态目录" : "新建服务";
@@ -401,6 +428,12 @@ function openEditor(config = {}, kind = "node") {
   $("slash").checked = config.redirectSlash ?? true;
   $("rewrite").checked = config.rewriteLocation ?? true;
   $("spa").checked = config.spa ?? false;
+  $("directory-browsing").checked = config.directoryBrowsing ?? false;
+  $("require-identity").checked = config.requireIdentity ?? false;
+  preferredTransport = config.identityTransport || "query";
+  identityNames = { ...identityDefaults };
+  if (config.identityParam) identityNames[preferredTransport] = config.identityParam;
+  $("identity-encoding").value = config.identityEncoding || "plain";
   $("card-title").value = config.cardTitle || "";
   $("card-description").value = config.cardDescription || "";
   selectedTags = uniqueTags(config.tags || []);
@@ -429,7 +462,7 @@ function updateEditor() {
   $("port-label").hidden = $("port").disabled = files;
   $("route-label").hidden = files;
   $("strip-label").hidden = $("rewrite-label").hidden = files || direct;
-  $("spa-label").hidden = !files;
+  $("spa-label").hidden = $("directory-browsing-label").hidden = !files;
   $("launch-tab").hidden = !managed(kind);
   $("restart-note").hidden = !state.services.some(item => item.config.id === editing.id && managed(item.config.kind) && running(item));
   $("save").textContent = editing.id ? "保存更改" : !$("autostart").checked ? "保存" :
@@ -438,19 +471,22 @@ function updateEditor() {
   const port = $("port").value || "8888";
   const host = direct ? new URL(state.listen).hostname : "127.0.0.1";
   $("slash-label").hidden = files || direct || !prefix;
+  updateIdentityOptions(files, direct, prefix);
   $("args").placeholder = "--port\n" + port;
   $("env").placeholder = ({ python: "PYTHONUTF8=1", node: "NODE_ENV=production", bun: "NODE_ENV=production" }[kind] || "APP_ENV=production") + "\nLOG_LEVEL=info";
   $("default-env").textContent = "HOST=" + host + "\nPORT=" + port + "\nWNGINX_PREFIX=" + (direct ? "/" : prefix || "/");
   const example = prefix + "/api/user";
-  $("example").textContent = files ? prefix + "/ → index.html"
+  const browsing = files && $("directory-browsing").checked;
+  $("example").textContent = files ? prefix + "/ → index.html" + (browsing ? " 或目录列表" : "")
     : direct ? example + " → http://" + new URL(routeUrl("/") ?? state.listen).hostname + ":" + port + "/api/user"
     : example + " → 127.0.0.1:" + port + ($("strip").checked ? "/api/user" : example);
   $("base-note").textContent = direct
     ? "浏览器将通过当前网关的 IP 直连后端端口，移除前缀并保留请求方法。请确认后端监听地址、防火墙和访问权限允许直连。"
+    : browsing ? "访问者可以浏览没有 index.html 的目录。请确认文件名和文件内容都可以公开。"
     : !prefix ? "根路径会接收未匹配到其他服务的请求。应用中心仍可通过 /_wnginx/ 访问。"
     : "请将网站的资源和路由基路径设为 " + prefix + "/。" +
       (files ? "仅挂载可公开访问的构建目录。" : "应用需自行设置 Cookie Path。");
-  $("example").parentElement.classList.toggle("notice", direct);
+  $("example").parentElement.classList.toggle("notice", direct || browsing);
   if (!$("card").hidden) renderCard();
 }
 
@@ -458,6 +494,10 @@ function readConfig() {
   const kind = $("kind").value;
   const files = kind === "static";
   const direct = !files && $("route-mode").value === "redirect";
+  const requireIdentity = $("require-identity").checked;
+  const savedTransport = editing.identityTransport || "query";
+  const identityTransport = requireIdentity ? $("identity-transport").value : files || direct ? "query" : savedTransport;
+  const savedParam = identityTransport === savedTransport ? editing.identityParam : null;
   const prefix = $("prefix").value.trim();
   if ((prefix === "/" && editing.prefix !== "/") || /^\/_wnginx(?:\/|$)/.test(prefix)) {
     showSection("routing");
@@ -493,6 +533,10 @@ function readConfig() {
     autoStart: $("autostart").checked, prefix, stripPrefix: files || direct || $("strip").checked,
     routeMode: direct ? "redirect" : "path", redirectSlash: files || (!direct && $("slash").checked),
     rewriteLocation: !files && !direct && $("rewrite").checked, spa: files && $("spa").checked,
+    directoryBrowsing: files && $("directory-browsing").checked,
+    requireIdentity, identityTransport,
+    identityParam: requireIdentity ? $("identity-param").value : savedParam || identityDefaults[identityTransport],
+    identityEncoding: requireIdentity ? $("identity-encoding").value : editing.identityEncoding || "plain",
     cardTitle: $("card-title").value.trim(), cardDescription: $("card-description").value.trim(),
     tags: selectedTags,
     cardIcon: iconImage || $("icon-text").value.trim(), cardIllustration: illustration

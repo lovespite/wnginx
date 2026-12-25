@@ -45,6 +45,7 @@ static async Task<int> RunAsync(string[] args)
                     --show-task         预览登录任务 XML，不进行注册
 
                     环境变量 WNGINX_ALLOW_REMOTE_ADMIN=1 或 true 允许通过服务器 IPv4 地址远程管理，默认仅限本机。
+                    环境变量 WNGINX_LDAP_DOMAIN 指定应用中心登录域，填本机名可验证本地账号。
                     """);
                 return 0;
             default: throw new ArgumentException($"无法识别参数 {args[i]}，使用 --help 查看用法。");
@@ -114,7 +115,8 @@ static async Task<int> RunAsync(string[] args)
     });
     builder.Services.AddHttpForwarder();
     await using var app = builder.Build();
-    using var gateway = new Gateway(services, processes, app.Services.GetRequiredService<IHttpForwarder>(), traffic, notices, news);
+    using var auth = new DashboardAuth(directory, settings.Port, Environment.GetEnvironmentVariable("WNGINX_LDAP_DOMAIN"));
+    using var gateway = new Gateway(services, processes, app.Services.GetRequiredService<IHttpForwarder>(), traffic, notices, news, auth);
     app.UseWebSockets();
     app.Run(context => context.Connection.LocalPort == settings.AdminPort
         ? panel.HandleAsync(context) : gateway.HandleAsync(context));
