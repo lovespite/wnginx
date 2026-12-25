@@ -67,7 +67,9 @@ function button(name, title, action, cls = "") {
 }
 function routeUrl(prefix, slash = true) {
   const url = new URL(state.listen);
-  if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1";
+  const local = location.hostname === "localhost" || location.hostname.startsWith("127.");
+  if (url.hostname === "0.0.0.0") url.hostname = local ? "127.0.0.1" : location.hostname;
+  else if (!local && url.hostname.startsWith("127.")) return null;
   url.pathname = slash && prefix !== "/" ? prefix + "/" : prefix;
   return url.href;
 }
@@ -123,13 +125,16 @@ function serviceRow(service, query) {
   const route = element("div", "route");
   const direct = c.routeMode === "redirect";
   const url = routeUrl(c.prefix, !direct && c.redirectSlash !== false);
-  const link = element("a");
-  link.href = url;
-  link.title = "打开 " + url;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.append(element("code", "truncate", c.prefix), icon("open"));
-  route.append(link, button("copy", "复制访问地址", () => copy(url), "small"));
+  const prefix = element("code", "truncate", c.prefix);
+  if (url) {
+    const link = element("a");
+    link.href = url;
+    link.title = "打开 " + url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.append(prefix, icon("open"));
+    route.append(link, button("copy", "复制访问地址", () => copy(url), "small"));
+  } else route.append(prefix);
   row.insertCell().append(route);
 
   const target = c.kind === "static" ? c.entry : (direct ? "网关 IP:" : "127.0.0.1:") + c.port;
@@ -189,14 +194,16 @@ async function refresh(manual = false) {
     if (request !== revision) return;
     const changed = JSON.stringify(data) !== JSON.stringify(state);
     state = data;
-    $("listen").textContent = new URL(routeUrl("/")).origin;
+    $("admin-scope").textContent = state.allowRemoteAdmin ? "远程管理已开启" : "仅限本机管理";
+    const entry = routeUrl("/");
+    $("listen").textContent = entry ? new URL(entry).origin : "仅服务器本机可访问";
     $("listen").title = "网关监听 " + state.listen;
     $("all-addresses").hidden = new URL(state.listen).hostname !== "0.0.0.0";
-    $("dashboard").href = routeUrl("/_wnginx");
-    $("dashboard").hidden = false;
+    $("copy-listen").hidden = $("dashboard").hidden = !entry;
+    if (entry) $("dashboard").href = routeUrl("/_wnginx");
     $("diagram-port").textContent = ":" + (new URL(state.listen).port || "80");
     $("task").setAttribute("aria-checked", String(state.loginTask));
-    $("connection").textContent = "本机已连接";
+    $("connection").textContent = "已连接";
     $("connection").className = "live";
     for (const id of ["create", "mount", "copy-listen", "task", "open-notice"]) $(id).disabled = false;
     message("error");
@@ -436,7 +443,7 @@ function updateEditor() {
   $("default-env").textContent = "HOST=" + host + "\nPORT=" + port + "\nWNGINX_PREFIX=" + (direct ? "/" : prefix || "/");
   const example = prefix + "/api/user";
   $("example").textContent = files ? prefix + "/ → index.html"
-    : direct ? example + " → http://" + new URL(routeUrl("/")).hostname + ":" + port + "/api/user"
+    : direct ? example + " → http://" + new URL(routeUrl("/") ?? state.listen).hostname + ":" + port + "/api/user"
     : example + " → 127.0.0.1:" + port + ($("strip").checked ? "/api/user" : example);
   $("base-note").textContent = direct
     ? "浏览器将通过当前网关的 IP 直连后端端口，移除前缀并保留请求方法。请确认后端监听地址、防火墙和访问权限允许直连。"

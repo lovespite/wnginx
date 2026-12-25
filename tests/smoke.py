@@ -1,4 +1,4 @@
-"""Windows integration suite. Only uses loopback, disposable data and the Python stdlib."""
+"""Windows integration suite. Uses disposable data and briefly enables remote admin on a random port."""
 import base64
 from datetime import date
 import hashlib
@@ -71,8 +71,8 @@ class Backend(BaseHTTPRequestHandler):
     do_POST = do_GET
 
 
-def call(port, method, path, headers=None, body=None):
-    conn = http.client.HTTPConnection(LOCAL, port, timeout=15)
+def call(port, method, path, headers=None, body=None, *, host=LOCAL):
+    conn = http.client.HTTPConnection(host, port, timeout=15)
     try:
         conn.request(method, path, body=body, headers=headers or {})
         response = conn.getresponse()
@@ -120,8 +120,12 @@ def suite(folder: Path, upstream: int):
     assert cli[-1] in task.findtext(".//{*}Arguments")
     print("PASS current-user task XML (no task installed)")
 
-    def run(*extra):
-        process = subprocess.Popen([*cli, *extra], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    def run(*extra, remote_admin=None):
+        env = os.environ.copy()
+        env.pop("WNGINX_ALLOW_REMOTE_ADMIN", None)
+        if remote_admin is not None:
+            env["WNGINX_ALLOW_REMOTE_ADMIN"] = remote_admin
+        process = subprocess.Popen([*cli, *extra], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    creationflags=subprocess.CREATE_NO_WINDOW, encoding="utf-8", errors="replace")
         lines = []
         ready = threading.Event()
@@ -182,6 +186,7 @@ def suite(folder: Path, upstream: int):
         check_footer(request("GET", "/_wnginx/")[2])
         print("PASS control panel and dashboard version, copyright and support link")
         assert request("GET", "/api/state")[0] == 404
+        assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
         assert admin("GET", "/api/state")["services"] == []
         print("PASS panel Basic Auth, host/origin controls, embedded UI, separate listeners")
         check_dashboard(folder, admin, request, upstream, public, panel)
@@ -263,9 +268,34 @@ def suite(folder: Path, upstream: int):
     finally:
         stop(process)
 
+    # A second loopback address exercises the wildcard listener without sending credentials off-machine.
+    other = "127.0.0.2"
+    for value in ("1", "TrUe"):
+        process, _ = run(remote_admin=value)
+        try:
+            assert call(panel, "GET", "/", host=other)[0] == 401
+            status, _, body = call(panel, "GET", "/api/state", auth, host=other)
+            assert status == 200 and json.loads(body)["allowRemoteAdmin"] is True
+            assert admin("GET", "/api/state")["listen"] == f"http://{LOCAL}:{public}"
+            for host in (f"invalid.local:{panel}", f"192.0.2.1:{panel}", f"{other}:{public}"):
+                assert call(panel, "GET", "/", {**auth, "Host": host}, host=other)[0] == 403
+            headers = {**auth, "Origin": f"http://{other}:{panel}"}
+            data = json.dumps(saved_notice).encode()
+            assert call(panel, "POST", "/api/notice", headers, data, host=other)[0] == 200
+            for bad in ({"Origin": f"http://{LOCAL}:{panel}"}, {"X-Wnginx": ""}):
+                assert call(panel, "POST", "/api/notice", {**headers, **bad}, data, host=other)[0] == 403
+        finally:
+            stop(process)
+
     process, start = run("--login")
     try:
         assert "Basic Auth" not in start
+        assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
+        assert call(panel, "GET", "/", {**auth, "Host": f"{other}:{panel}"})[0] == 403
+        with socket.socket() as probe:
+            probe.settimeout(1)
+            assert probe.connect_ex((other, panel)) != 0, "remote listener remained open after restart"
+        print("PASS opt-in remote admin, authentication, host/origin checks and local-only restart")
         assert len(admin("GET", "/api/state")["services"]) == 3
         assert json.loads(request("GET", "/_wnginx/apps.json")[2]) == saved_cards
         assert json.loads(request("GET", "/_wnginx/notice.json")[2]) == saved_notice
@@ -283,8 +313,9 @@ def suite(folder: Path, upstream: int):
     traffic["services"][first["id"]] = {"clicks": 100, "visits": 200, "days": {str(day - 7): 200}}
     traffic["services"][second["id"]] = {"clicks": 1, "visits": 3, "days": {str(day - 6): 2, str(day): 1}}
     traffic_path.write_text(json.dumps(traffic), encoding="utf-8")
-    process, _ = run()
+    process, _ = run(remote_admin="invalid")
     try:
+        assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
         recent, past = json.loads(request("GET", "/_wnginx/apps.json")[2])
         assert recent["heat"] == 3 and past["heat"] == 0 and past["visits"] == 200
         assert recent["href"] == "/node2/sub/" and past["href"] == "/node2"

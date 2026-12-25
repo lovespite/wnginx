@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace Wnginx;
 
-internal sealed class ControlPanel(Settings settings, Services services, LoginTask login, byte[] credential, NoticeStore notices)
+internal sealed class ControlPanel(Settings settings, Services services, LoginTask login, byte[] credential,
+    NoticeStore notices, bool allowRemoteAdmin)
 {
     private static readonly Dictionary<string, (byte[] Content, string Type)> Assets = new()
     {
@@ -45,6 +46,17 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             CryptographicOperations.FixedTimeEquals(SHA256.HashData(decoded[..count]), credential);
     }
 
+    private bool AllowsConnection(HttpContext context)
+    {
+        var host = context.Request.Host;
+        if ((host.Port ?? 80) != settings.AdminPort || context.Connection.RemoteIpAddress is not { } remote)
+            return false;
+        if (IPAddress.IsLoopback(remote) && host.Host is "127.0.0.1" or "localhost")
+            return true;
+        // Remote access accepts only the address that received this connection, never an arbitrary Host.
+        return allowRemoteAdmin && host.Host == context.Connection.LocalIpAddress?.ToString();
+    }
+
     public async Task HandleAsync(HttpContext context)
     {
         var request = context.Request;
@@ -54,8 +66,7 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         response.Headers.ContentSecurityPolicy =
             "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
         response.Headers["Referrer-Policy"] = "no-referrer";
-        if (context.Connection.RemoteIpAddress is not { } ip || !IPAddress.IsLoopback(ip) ||
-            request.Host.Host is not ("127.0.0.1" or "localhost") || (request.Host.Port ?? 80) != settings.AdminPort)
+        if (!AllowsConnection(context))
         {
             response.StatusCode = 403;
             return;
@@ -110,7 +121,7 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         if (HttpMethods.IsGet(request.Method))
         {
             if (path == "/api/state")
-                await response.WriteAsJsonAsync(new PanelState(settings.Listen, login.Enabled, services.Views()),
+                await response.WriteAsJsonAsync(new PanelState(settings.Listen, allowRemoteAdmin, login.Enabled, services.Views()),
                     AppJson.Default.PanelState, null, ct);
             else if (path == "/api/notice")
                 await response.WriteAsJsonAsync(notices.Current, AppJson.Default.Notice, null, ct);

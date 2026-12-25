@@ -124,7 +124,7 @@ internal sealed record Settings(string Address = "0.0.0.0", int Port = 8080, int
 
 internal sealed record ServiceView(ServiceConfig Config, string State, int? Pid, int? ExitCode,
     long Clicks, long Visits, long Heat);
-internal sealed record PanelState(string Listen, bool LoginTask, ServiceView[] Services)
+internal sealed record PanelState(string Listen, bool AllowRemoteAdmin, bool LoginTask, ServiceView[] Services)
 {
     public IReadOnlyDictionary<string, string> Illustrations => Dashboard.Presets;
 }

@@ -37,10 +37,12 @@ static async Task<int> RunAsync(string[] args)
                     Wnginx · Windows 用户模式网页服务管理器
                     --data DIR          数据目录，默认 %LOCALAPPDATA%\Wnginx
                     --listen IP:PORT    设置并保存网关地址，默认 0.0.0.0:8080
-                    --admin-port PORT   设置并保存本机面板端口，默认 9080
+                    --admin-port PORT   设置并保存管理面板端口，默认 9080
                     --reset-password    启动时重新生成管理密码
                     --stop              停止该数据目录对应的实例
                     --show-task         预览登录任务 XML，不进行注册
+
+                    环境变量 WNGINX_ALLOW_REMOTE_ADMIN=1 或 true 允许通过服务器 IPv4 地址远程管理，默认仅限本机。
                     """);
                 return 0;
             default: throw new ArgumentException($"无法识别参数 {args[i]}，使用 --help 查看用法。");
@@ -87,7 +89,9 @@ static async Task<int> RunAsync(string[] args)
     using var traffic = new TrafficStore(directory);
     var notices = new NoticeStore(directory);
     var services = new Services(directory, settings, processes, traffic);
-    var panel = new ControlPanel(settings, services, task, credential, notices);
+    var remoteAdmin = Environment.GetEnvironmentVariable("WNGINX_ALLOW_REMOTE_ADMIN")?.Trim();
+    var allowRemoteAdmin = remoteAdmin == "1" || string.Equals(remoteAdmin, "true", StringComparison.OrdinalIgnoreCase);
+    var panel = new ControlPanel(settings, services, task, credential, notices, allowRemoteAdmin);
 
     var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
     {
@@ -101,7 +105,8 @@ static async Task<int> RunAsync(string[] args)
     {
         server.AddServerHeader = false;
         server.Listen(IPAddress.Parse(settings.Address), settings.Port, e => e.Protocols = HttpProtocols.Http1);
-        server.Listen(IPAddress.Loopback, settings.AdminPort, e => e.Protocols = HttpProtocols.Http1);
+        server.Listen(allowRemoteAdmin ? IPAddress.Any : IPAddress.Loopback, settings.AdminPort,
+            e => e.Protocols = HttpProtocols.Http1);
     });
     builder.Services.AddHttpForwarder();
     await using var app = builder.Build();
@@ -114,6 +119,8 @@ static async Task<int> RunAsync(string[] args)
     if (settings != original) Files.Save(file, AppJson.Default.Settings, settings);
     services.StartConfigured();
     Console.WriteLine($"管理面板  {settings.Panel}/");
+    if (allowRemoteAdmin)
+        Console.WriteLine($"已开启远程管理，面板监听所有 IPv4 网卡的 {settings.AdminPort} 端口。HTTP 不加密，请仅在可信网络中使用。");
     Console.WriteLine($"应用中心  http://{(settings.Address == "0.0.0.0" ? "127.0.0.1" : settings.Address)}:{settings.Port}/_wnginx/");
     Console.WriteLine($"网站监听  {settings.Listen}/");
     if (settings.Address == "0.0.0.0") Console.WriteLine("网站监听所有 IPv4 网卡。仅限本机使用时请设置 --listen 127.0.0.1:8080。");
