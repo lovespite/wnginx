@@ -50,8 +50,8 @@ internal sealed record ServiceConfig
 
     [JsonIgnore] public bool Managed => Kind is "bun" or "node" or "python" or "exe";
     [JsonIgnore] public bool Redirect => RouteMode == "redirect";
-    [JsonIgnore] public CardImage? IconImage { get; private set; }
-    [JsonIgnore] public CardImage? IllustrationImage { get; private set; }
+
+    public bool UsesImage(string url) => CardIcon == url || CardIllustration == url;
 
     public bool SameLaunchOptions(ServiceConfig other) =>
         Kind == other.Kind && Port == other.Port && Entry == other.Entry &&
@@ -74,11 +74,10 @@ internal sealed record ServiceConfig
             CardDescription.Any(c => char.IsControl(c) && c is not ('\r' or '\n')) ||
             CardIcon is null || CardIllustration is null)
             throw new ArgumentException("请检查卡片信息。标题最多 100 个字符，描述最多 240 个字符。");
-        IconImage = CardImage.Parse(CardIcon, 96);
-        IllustrationImage = CardImage.Parse(CardIllustration, 384);
-        if (IconImage is null && (CardIcon.Length > 16 || CardIcon.Any(char.IsControl)))
+        if (!CardImages.IsReference(CardIcon) && (CardIcon.Length > 16 || CardIcon.Any(char.IsControl) ||
+            CardIcon.StartsWith(CardImages.Prefix, StringComparison.Ordinal)))
             throw new ArgumentException("图标请使用短文本、Emoji 或图片。");
-        if (IllustrationImage is null && CardIllustration != "" && !Dashboard.IsPreset(CardIllustration))
+        if (!CardImages.IsReference(CardIllustration) && CardIllustration != "" && !Dashboard.IsPreset(CardIllustration))
             throw new ArgumentException("请选择内置插图或上传图片。");
         if (string.IsNullOrEmpty(Prefix) || Prefix.Length > 256 || !Prefix.StartsWith('/') ||
             (Prefix != "/" && Prefix[1..].Split('/').Any(segment =>
@@ -149,6 +148,26 @@ internal partial class AppJson : JsonSerializerContext;
 
 internal static class Files
 {
+    public static void RejectLink(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("资源目录和文件不能是链接或重解析点。");
+    }
+
+    // The installation and data roots are selected by the operator. Only fixed
+    // asset names or validated image names are allowed beneath these roots.
+    public static FileStream OpenAsset(string root, string relativePath)
+    {
+        var path = root;
+        foreach (var name in relativePath.Split('/'))
+        {
+            path = Path.Join(path, name);
+            RejectLink(path);
+        }
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+    }
+
     public static T Load<T>(string path, JsonTypeInfo<T> type, T initial)
     {
         if (File.Exists(path))
@@ -158,12 +177,15 @@ internal static class Files
         return initial;
     }
 
-    public static void Save<T>(string path, JsonTypeInfo<T> type, T value)
+    public static void Save<T>(string path, JsonTypeInfo<T> type, T value) =>
+        WriteAtomic(path, JsonSerializer.SerializeToUtf8Bytes(value, type));
+
+    public static void WriteAtomic(string path, byte[] bytes)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(value, type));
+            File.WriteAllBytes(temp, bytes);
             File.Move(temp, path, overwrite: true);
         }
         finally { File.Delete(temp); }

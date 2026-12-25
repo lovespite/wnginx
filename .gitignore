@@ -21,6 +21,8 @@ admin.sha256
 running.lock
 settings.json
 services.json
+services.json.*.bak
+card-images/
 notice.json
 traffic.json
 *.json.*.tmp

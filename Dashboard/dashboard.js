@@ -160,11 +160,17 @@ function buildCard(item) {
   addCardTags(card.querySelector(".card-tags"), item);
   card.querySelector("code").textContent = item.href;
   card.querySelector(".direct").hidden = item.mode !== "redirect";
-  card.querySelector(".banner img").src = item.illustration;
+  const banner = card.querySelector(".banner img");
+  if (item.illustration.startsWith("/_wnginx/image/")) {
+    banner.addEventListener("error", () => { banner.src = "/_wnginx/art/" + item.symbol + ".svg"; }, {once: true});
+  }
+  banner.src = item.illustration;
   const avatar = card.querySelector(".avatar");
   if (item.icon.startsWith("/_wnginx/image/")) {
     const image = new Image();
+    image.loading = "lazy";
     image.alt = "";
+    image.addEventListener("error", () => { image.src = "/_wnginx/mark.svg"; }, {once: true});
     image.src = item.icon;
     avatar.append(image);
   } else if (item.icon) {

@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from static_checks import check_static
 from process_checks import check_processes
 from dashboard_checks import check_dashboard, PNG_URL
+from web_checks import stage_install, check_web_assets
 
 EXE = (Path(sys.argv[1]) if len(sys.argv) > 1 else
        Path(__file__).resolve().parents[1] / "artifacts/win-x64/Wnginx.exe").resolve()
@@ -81,15 +82,6 @@ def call(port, method, path, headers=None, body=None, *, host=LOCAL):
         conn.close()
 
 
-def check_footer(page):
-    version = ET.parse(Path(__file__).resolve().parents[1] / "Wnginx.csproj").findtext("PropertyGroup/Version")
-    match = re.search(r"<footer\b[^>]*>(.*?)</footer>", page.decode("utf-8"), re.S)
-    assert match, "missing page footer"
-    footer = match[1]
-    assert f"Wnginx v{version}" in footer and "©Lovespite" in footer, footer
-    assert "Powered by" in footer and 'href="mailto:ruan_xudong@wuxiapptec.com"' in footer, footer
-
-
 def check_socket(port):
     with socket.create_connection((LOCAL, port), timeout=6) as sock:
         sock.sendall((
@@ -111,7 +103,8 @@ def suite(folder: Path, upstream: int):
         b.bind((LOCAL, 0))
         public, panel = a.getsockname()[1], b.getsockname()[1]
 
-    cli = [str(EXE), "--data", str(folder / "data & 配置")]
+    exe = stage_install(EXE, folder / "install")
+    cli = [str(exe), "--data", str(folder / "data & 配置")]
     xml = subprocess.check_output([*cli, "--show-task"]).decode("utf-8-sig")
     task = ET.fromstring(xml)
     assert task.findtext(".//{*}LogonType") == "InteractiveToken"
@@ -160,6 +153,9 @@ def suite(folder: Path, upstream: int):
     def request(method, path, headers=None, body=None):
         return call(public, method, path, headers, body)
 
+    def panel_request(method, path, authenticated=True):
+        return call(panel, method, path, auth if authenticated else None)
+
     def admin(method, path, body=None, expected=200):
         data = json.dumps(body).encode() if body is not None else None
         status, _, result = call(panel, method, path, auth, data)
@@ -178,18 +174,12 @@ def suite(folder: Path, upstream: int):
         assert call(panel, "GET", "/", {**auth, "Host": f"invalid.local:{panel}"})[0] == 403
         assert call(panel, "POST", "/api/services", {**auth, "X-Wnginx": ""}, b"{}")[0] == 403
         assert call(panel, "POST", "/api/services", {**auth, "Origin": f"http://{LOCAL}:{public}"}, b"{}")[0] == 403
-        for path in ("/app.js", "/app.css"):
-            assert call(panel, "GET", path, auth)[0] == 200
-        status, _, page = call(panel, "GET", "/", auth)
-        assert status == 200
-        check_footer(page)
-        check_footer(request("GET", "/_wnginx/")[2])
-        print("PASS control panel and dashboard version, copyright and support link")
+        check_web_assets(exe.parent, call, public, panel, auth)
         assert request("GET", "/api/state")[0] == 404
         assert admin("GET", "/api/state")["allowRemoteAdmin"] is False
         assert admin("GET", "/api/state")["services"] == []
-        print("PASS panel Basic Auth, host/origin controls, embedded UI, separate listeners")
-        check_dashboard(folder, admin, request, upstream, public, panel)
+        print("PASS panel Basic Auth, host/origin controls and separate listeners")
+        check_dashboard(folder, admin, request, upstream, public, panel, panel_request)
         print("PASS application dashboard, metadata isolation, availability and 307 direct routes")
         check_static(folder, admin, request)
         print("PASS static files, range, SPA and path constraints")
@@ -330,23 +320,47 @@ def suite(folder: Path, upstream: int):
     legacy[0].pop("tags")
     legacy[1]["cardIllustration"] = ""
     legacy[2]["cardIllustration"] = "aurora"
-    legacy.append(dict(legacy[2], id="a" * 32, prefix="/custom", cardIllustration=PNG_URL))
-    services_path.write_text(json.dumps(legacy), encoding="utf-8")
+    legacy.append(dict(legacy[2], id="a" * 32, prefix="/custom", cardIcon=PNG_URL, cardIllustration=PNG_URL))
+    original = json.dumps(legacy).encode()
+    services_path.write_bytes(original)
+
+    # Simulate an installation in which the image directory cannot be created.
+    # The old JSON must remain usable after correcting the filesystem problem.
+    blocked = folder / "blocked"
+    blocked.mkdir()
+    (blocked / "services.json").write_bytes(original)
+    (blocked / "card-images").write_bytes(b"occupied")
+    failed = subprocess.run([str(exe), "--data", str(blocked), "--listen", f"{LOCAL}:{public}",
+                             "--admin-port", str(panel)], capture_output=True, timeout=15,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    assert failed.returncode == 1
+    assert (blocked / "services.json").read_bytes() == original
+    assert (blocked / "card-images").read_bytes() == b"occupied"
+    assert next(blocked.glob("services.json.*.bak")).read_bytes() == original
+    print("PASS failure to store images leaves the legacy configuration and backup intact")
+
     process, _ = run()
     try:
+        backup, = services_path.parent.glob("services.json.*.bak")
+        assert backup.read_bytes() == original
         migrated = json.loads(services_path.read_bytes())
         bindings = [s["cardIllustration"] for s in migrated]
         assert migrated[0]["tags"] == [] and migrated[1]["tags"] == ["开发", "Dev Tools"]
         assert all(bindings) and len(set(bindings)) == 4
-        assert bindings[2:] == ["aurora", PNG_URL]
+        assert bindings[2] == "aurora" and bindings[3] == migrated[3]["cardIcon"]
+        assert bindings[3].startswith("/_wnginx/image/") and b"data:image/" not in services_path.read_bytes()
+        assert panel_request("GET", bindings[3])[2] == base64.b64decode(PNG_URL.split(",")[1])
+        assert request("GET", bindings[3])[0] == 404
         assert [s["config"]["cardIllustration"] for s in admin("GET", "/api/state")["services"]] == bindings
     finally:
         stop(process)
     process, _ = run()
     try:
         assert json.loads(services_path.read_bytes()) == migrated
+        assert list(services_path.parent.glob("services.json.*.bak")) == [backup]
+        assert panel_request("GET", bindings[3])[0] == 200
         assert [s["config"]["cardIllustration"] for s in admin("GET", "/api/state")["services"]] == bindings
-        print("PASS legacy illustration migration, manual art preservation and stable restart")
+        print("PASS exact legacy backup, inline image migration, preset preservation and stable restart")
     finally:
         stop(process)
 

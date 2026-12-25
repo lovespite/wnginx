@@ -1,6 +1,7 @@
 """Public dashboard and direct-port redirect checks for the isolated smoke suite."""
 
 import base64
+import hashlib
 import json
 from pathlib import Path
 import socket
@@ -56,7 +57,7 @@ def check_notice(admin, fetch):
     assert public_notice() == hidden
 
 
-def check_dashboard(workdir: Path, admin, request, upstream: int, public: int, panel: int):
+def check_dashboard(workdir: Path, admin, request, upstream: int, public: int, panel: int, panel_request):
     def fetch(path, mime):
         status, headers, data = request("GET", path)
         assert status == 200 and headers.get_content_type() == mime, (path, status, headers)
@@ -200,8 +201,26 @@ def check_dashboard(workdir: Path, admin, request, upstream: int, public: int, p
         create(dict(common, name="internal-name", prefix="/direct", routeMode="redirect", tags=["Initial"],
                     cardTitle="My app", cardIcon=PNG_URL, cardIllustration=PNG_URL))
         uploaded = next(c for c in configs() if c["prefix"] == "/direct")
-        admin("POST", "/api/services", dict(uploaded, tags=["Direct"], cardIllustration=""))
-        assert next(c for c in configs() if c["prefix"] == "/direct")["cardIllustration"] == PNG_URL
+        png = base64.b64decode(PNG)
+        filename = hashlib.sha256(png).hexdigest() + ".png"
+        image_url = "/_wnginx/image/" + filename
+        data_dir = workdir / "data & 配置"
+        image = data_dir / "card-images" / filename
+        assert uploaded["cardIcon"] == uploaded["cardIllustration"] == image_url
+        assert panel_request("GET", image_url, authenticated=False)[0] == 401
+        for invalid in (PNG_URL.replace("image/png", "image/jpeg"), "data:image/png;base64,!",
+                        "/_wnginx/image/" + "0" * 64 + ".png", "/_wnginx/image/../services.json"):
+            admin("POST", "/api/services", dict(uploaded, cardIllustration=invalid), expected=400)
+        assert next(c for c in configs() if c["id"] == uploaded["id"]) == uploaded
+        # A normal edit round-trips both references. An empty illustration keeps the previous upload.
+        for tags, artwork in ((["Edited"], image_url), (["Direct"], "")):
+            admin("POST", "/api/services", dict(uploaded, tags=tags, cardIllustration=artwork))
+            saved = next(c for c in configs() if c["id"] == uploaded["id"])
+            assert saved == dict(uploaded, tags=tags)
+        shared_id = create(dict(common, prefix="/shared-image", autoStart=False, cardIllustration=PNG_URL))
+        assert list(image.parent.iterdir()) == [image] and image.read_bytes() == png
+        stored = json.loads((data_dir / "services.json").read_bytes())
+        assert stored == configs() and "data:image/" not in json.dumps(stored)
         # Hold an unused loopback port without listening, so an unrelated service cannot take it.
         with socket.socket() as unreachable:
             unreachable.bind(("127.0.0.1", 0))
@@ -218,10 +237,12 @@ def check_dashboard(workdir: Path, admin, request, upstream: int, public: int, p
             direct = visible["/direct/"]
             assert direct["tags"] == ["Direct"]
             assert direct["mode"] == "redirect" and direct["title"] == "My app", direct
-            for key in ("icon", "illustration"):
-                url = direct[key]
-                assert url.startswith("/_wnginx/"), url
-                assert fetch(url, "image/png") == base64.b64decode(PNG), key
+            assert direct["icon"] == direct["illustration"] == image_url
+            status, image_headers, body = request("GET", image_url)
+            assert status == 200 and image_headers.get_content_type() == "image/png" and body == png
+            revalidate = {"If-None-Match": image_headers["ETag"]}
+            assert request("GET", image_url, headers=revalidate)[0] == 304
+            assert request("HEAD", image_url)[2] == b""
 
             counts(gallery, 0, 0)
             counts(direct, 0, 0)
@@ -265,6 +286,17 @@ def check_dashboard(workdir: Path, admin, request, upstream: int, public: int, p
         assert request("GET", "/direct2")[0] == 404
         status, headers, _ = request("GET", "/direct/", headers={"Host": f"spoof.invalid:{public}"})
         assert status == 307 and headers["Location"] == origin + "/", (status, headers)
+
+        # Only a disabled service still refers to the image. The editor must retain access.
+        admin("POST", f"/api/services/{uploaded['id']}/delete", {})
+        assert request("GET", image_url)[0] == 404 and image.is_file()
+        assert request("GET", image_url, headers=revalidate)[0] == 404
+        status, headers, body = panel_request("GET", image_url)
+        assert status == 200 and headers.get_content_type() == "image/png" and body == png
+        admin("POST", f"/api/services/{shared_id}/delete", {})
+        assert not image.exists() and panel_request("GET", image_url)[0] == 404
+        assert request("GET", image_url)[0] == 404
+        print("PASS uploaded image references, validation, deduplication, access and cleanup")
     finally:
         for config in configs():
             admin("POST", f"/api/services/{config['id']}/delete", {})

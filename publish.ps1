@@ -6,13 +6,19 @@ try {
     # Some GUI launchers omit OS from their inherited environment.
     if (-not $env:OS) { $env:OS = 'Windows_NT' }
     $output = Join-Path $PSScriptRoot 'artifacts\win-x64'
-    dotnet publish (Join-Path $PSScriptRoot 'Wnginx.csproj') -c Release -r win-x64 -o $output
+    $project = Join-Path $PSScriptRoot 'Wnginx.csproj'
+    dotnet publish $project -c Release -r win-x64 -o $output
     if ($LASTEXITCODE -ne 0) { throw 'Native publish failed.' }
+    # Package only the project's UI files, never unrelated files left in a previous publish.
+    $manifest = dotnet msbuild $project -property:Configuration=Release -getItem:WebAsset
+    if ($LASTEXITCODE -ne 0) { throw 'Could not list front-end files.' }
+    $webFiles = ($manifest | Out-String | ConvertFrom-Json).Items.WebAsset
+    if (-not $webFiles) { throw 'Missing front-end files.' }
 } finally {
     $env:OS = $previousOs
 }
 
-Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $assets = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'obj\project.assets.json') -Raw | ConvertFrom-Json
 $roots = $assets.packageFolders.PSObject.Properties.Name
 $archivePath = Join-Path $PSScriptRoot 'artifacts\Wnginx-win-x64.zip'
@@ -20,6 +26,9 @@ $entries = [ordered]@{
     'Wnginx.exe' = Join-Path $output 'Wnginx.exe'
     'README.md' = Join-Path $PSScriptRoot 'README.md'
     'examples/site.cjs' = Join-Path $PSScriptRoot 'examples\site.cjs'
+}
+foreach ($file in $webFiles) {
+    $entries[$file.Identity.Replace('\', '/')] = Join-Path $output $file.Identity
 }
 foreach ($package in @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.AspNetCore.App.Runtime.win-x64','System.IO.Hashing')) {
     $id = ($assets.libraries.PSObject.Properties.Name | Where-Object { $_ -like "$package/*" } | Select-Object -First 1)

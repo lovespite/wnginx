@@ -8,7 +8,7 @@ namespace Wnginx;
 internal sealed class Gateway(Services services, ProcessManager processes, IHttpForwarder forwarder,
     TrafficStore traffic, NoticeStore notices) : IDisposable
 {
-    private readonly Dashboard _dashboard = new(services, processes, traffic, notices);
+    private readonly Dashboard _dashboard = new(services, traffic, notices);
     private readonly HttpMessageInvoker _client = new(new SocketsHttpHandler
     {
         UseProxy = false,

@@ -11,6 +11,7 @@ internal sealed class Services
     private readonly ProcessManager _processes;
     private readonly TrafficStore _traffic;
     private readonly string _file;
+    private readonly CardImages _images;
     private readonly HashSet<string> _enabled = [];
     private ServiceConfig[] _configs;
     private volatile Mount[] _routes = [];
@@ -21,19 +22,27 @@ internal sealed class Services
         _processes = processes;
         _traffic = traffic;
         _file = Path.Join(directory, "services.json");
+        _images = new CardImages(directory);
+        var uploads = new Dictionary<string, byte[]>();
         _configs = Files.Load(_file, AppJson.Default.ServiceConfigArray, []);
-        foreach (var service in _configs)
+        var migrated = _configs.Select(c => CardImages.ExtractUploads(c, uploads)).ToArray();
+        foreach (var service in migrated)
         {
             service.Validate(settings, checkFiles: false);
-            CheckUnique(service, _configs.Where(other => !ReferenceEquals(other, service)));
+            CheckUnique(service, migrated.Where(other => !ReferenceEquals(other, service)));
         }
-        // Migrate only empty artwork after validating the entire old file. Both explicit
-        // presets and uploaded images keep their old values across upgrades.
-        if (_configs.Any(c => c.CardIllustration.Length == 0))
+        // Keep the exact original, including every inline image, before changing any files.
+        if (uploads.Count > 0)
+        {
+            var backup = _file + "." + Guid.NewGuid().ToString("N") + ".bak";
+            File.Copy(_file, backup);
+            Console.WriteLine($"卡片图片迁移前的服务配置已备份到 {backup}");
+        }
+        if (uploads.Count > 0 || _configs.Any(c => c.CardIllustration.Length == 0))
         {
             var usage = IllustrationUsage();
-            Commit(_configs.Select(c => c.CardIllustration.Length != 0
-                ? c : c with { CardIllustration = PickIllustration(usage) }).ToArray());
+            Commit(migrated.Select(c => c.CardIllustration.Length != 0
+                ? c : c with { CardIllustration = PickIllustration(usage) }).ToArray(), uploads);
         }
         Refresh();
     }
@@ -69,6 +78,23 @@ internal sealed class Services
     }
 
     public Mount[] Routes => _routes;
+
+    public bool Running(Mount mount) => mount.Enabled &&
+        (!mount.Config.Managed || _processes.Status(mount.Config.Id).State == "running");
+
+    public Task ServeImageAsync(HttpContext context, string url, bool includeStopped)
+    {
+        if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
+        {
+            context.Response.Headers.Allow = "GET, HEAD";
+            context.Response.StatusCode = 405;
+        }
+        else if (CardImages.IsReference(url) &&
+            _routes.Any(m => m.Config.UsesImage(url) && (includeStopped || Running(m))))
+            return _images.ServeAsync(context, url);
+        else context.Response.StatusCode = 404;
+        return Task.CompletedTask;
+    }
 
     public ServiceView[] Views()
     {
@@ -125,10 +151,25 @@ internal sealed class Services
         else _processes.Log(config.Id, "停用路由 " + config.Prefix);
     }
 
-    private void Commit(ServiceConfig[] next)
+    private void Commit(ServiceConfig[] next, Dictionary<string, byte[]>? uploads = null, ServiceConfig? previous = null)
     {
-        Files.Save(_file, AppJson.Default.ServiceConfigArray, next);
+        // Publish complete files before their references. Retire old files only after
+        // the JSON replacement succeeds, and only if no other service still uses them.
+        var created = new List<string>();
+        try
+        {
+            if (uploads != null) _images.Store(uploads, created);
+            Files.Save(_file, AppJson.Default.ServiceConfigArray, next);
+        }
+        catch
+        {
+            foreach (var url in created) _images.RemoveUnused(url, _configs);
+            throw;
+        }
         _configs = next;
+        if (previous == null) return;
+        _images.RemoveUnused(previous.CardIcon, next);
+        _images.RemoveUnused(previous.CardIllustration, next);
     }
 
     public void Save(ServiceConfig config)
@@ -140,13 +181,20 @@ internal sealed class Services
             else old = Find(config.Id);
             if (config.CardIllustration == "")
                 config = config with { CardIllustration = old?.CardIllustration ?? PickIllustration(IllustrationUsage()) };
+            // An edit can retain its own images. New images must pass upload validation.
+            if ((CardImages.IsReference(config.CardIcon) && config.CardIcon != old?.CardIcon) ||
+                (CardImages.IsReference(config.CardIllustration) && config.CardIllustration != old?.CardIllustration))
+                throw new ArgumentException("图片引用无效，请重新上传。");
+            var uploads = new Dictionary<string, byte[]>();
+            config = CardImages.ExtractUploads(config, uploads);
             config.Validate(_settings, checkFiles: true);
             if (config.Prefix == "/" && old?.Prefix != "/")
                 throw new ArgumentException("根路径已用于应用中心，请为服务指定独立路径。");
             CheckUnique(config, _configs.Where(c => c != old));
             var run = old is null ? config.AutoStart : (!old.AutoStart && config.AutoStart) ||
                 (old.Managed ? _processes.Status(old.Id).State == "running" : _enabled.Contains(old.Id));
-            Commit(old is null ? [.. _configs, config] : _configs.Select(c => c == old ? config : c).ToArray());
+            Commit(old is null ? [.. _configs, config] : _configs.Select(c => c == old ? config : c).ToArray(),
+                uploads, old);
             try
             {
                 // Updating presentation or proxy options should not interrupt live connections.
@@ -174,7 +222,7 @@ internal sealed class Services
             {
                 if (action == "delete")
                 {
-                    Commit(_configs.Where(c => c != service).ToArray());
+                    Commit(_configs.Where(c => c != service).ToArray(), previous: service);
                     _traffic.Remove(service.Id);
                     Stop(service);
                 }

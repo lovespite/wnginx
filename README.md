@@ -6,7 +6,7 @@ Windows x64 用户模式网页服务管理器。公开的应用中心提供服�
 
 ## 启动与访问
 
-1. 将压缩包解压到固定目录，在该目录用 PowerShell 执行 `.\Wnginx.exe`。直接运行发布的 EXE 无需安装 .NET SDK。运行脚本服务还需本机安装对应的解释器。
+1. 将压缩包完整解压到固定目录，保持 `Dashboard\`、`Panel\` 和 `Wnginx.exe` 同级。在该目录用 PowerShell 执行 `.\Wnginx.exe`。运行发布版无需安装 .NET SDK。运行脚本服务还需本机安装对应的解释器。
 2. 打开 [管理面板](http://127.0.0.1:9080/)。用户名为 `admin`，首次启动的终端会显示一次随机密码。保存该密码。面板默认只允许本机访问，使用 Basic Auth，写操作还会检查请求来源和自定义头。
 3. 点击“新建服务”启动本机进程，或选“接入已有端口”连接独立运行的服务。点击“挂载目录”发布带 `index.html` 的构建目录。打开 [应用中心](http://127.0.0.1:8080/) 查看入口卡片，也可以使用控制台右上角的“应用中心”链接。
 4. 当前窗口用 Ctrl+C 停止。也可以在同一 Windows 登录会话的另一个终端执行 `.\Wnginx.exe --stop`。忘记密码时先停止实例，再执行 `.\Wnginx.exe --reset-password`。
@@ -32,10 +32,19 @@ $env:WNGINX_ALLOW_REMOTE_ADMIN = "1"
 
 只有 `1` 或 `true`（不区分大小写）开启远程管理。设置 `$env:WNGINX_ALLOW_REMOTE_ADMIN = "0"` 或移除变量后重启，即可恢复仅本机管理。开关在 Wnginx 启动时读取，不写入 `settings.json`。上述设置只对当前 PowerShell 会话及其子进程生效。若使用登录任务，请在 Windows 用户环境变量中设置该值，再重新登录。
 
+## 升级和单独更新前端
+
+从旧版升级时先停止实例，解压新版 EXE 和两个前端目录，沿用原来的数据目录启动。刷新已打开的管理面板和应用中心。只复制 EXE 会缺少页面资源。
+
+- `Dashboard\` 是公开的应用中心，`Panel\` 是需要登录的管理面板。两个页面共用 `Dashboard\art\` 中的预设插图。更新任一前端时，替换对应的 HTML、CSS、JS 或 SVG 文件，刷新浏览器即可，无需编译或重启后端。替换前请确认前端与当前后端接口兼容。
+- 两个页面的页脚分别显示前端和后端版本。每套前端在自己的 `index.html` 页脚维护“前端 v1.0.1”中的版本号。后端在 `Wnginx.csproj` 的 `Version` 中维护版本，构建后由 EXE 在返回 HTML 时替换 `{{backendVersion}}`。
+- 前端目录按 EXE 所在位置查找，与启动时的工作目录和 `--data` 无关。只提供程序列出的资源。已登记的资源缺失或无法读取时返回 503，补齐后刷新即可。请限制前端目录的写权限，特别是能调用管理接口的 `Panel\`。
+
 ## 应用中心
 
 - 在“编辑服务 → 应用卡片”设置标题、描述、标签、图标和插图。标题留空会公开显示服务名。图标可填短文字或 Emoji，图标和插图都支持上传 PNG、JPEG、WebP。浏览器在本地缩小图片，插图居中裁成 3∶1。单独改卡片不会重启服务。
 - 未指定插图时，系统会从 12 张内置插图中随机分配一张，优先使用当前使用次数最少的图。选择结果随服务配置保存，刷新或重启不会改变。旧服务首次升级时只补齐空缺的插图。也可点“随机换一张”预览其他插图，或直接选择缩略图，保存后生效。
+- 预设插图只保存名称。上传的图标和插图分别限 96 KiB 和 384 KiB，存放在数据目录的 `card-images\` 下，按内容去重。更换图片或删除服务时，仍被其他卡片使用的文件会保留。面板每 5 秒刷新状态时只获取图片地址，切换到“应用卡片”后才加载预览。停用服务的图片仍可通过登录后的面板查看。
 - 每个服务可配置最多 24 个公开标签，每个标签最多 32 个字符。输入后按回车或逗号添加，也可批量粘贴多行或点选已有标签。点击编辑框中的标签可移除。保存时自动去掉首尾空白，英文不区分大小写去重。旧服务默认没有标签。
 - 点击应用中心顶部或卡片上的标签即可筛选，再点一次取消。多选时匹配任一选中标签，输入关键词可在筛选结果中继续搜索。“全部”只重置标签，保留搜索词。标签旁的数字表示全部可用应用中带有该标签的数量。所有可用应用都没有标签时隐藏筛选栏。
 - 应用中心和管理面板都支持按卡片标题、描述、路径和标签搜索，支持部分文字匹配，英文不区分大小写。应用中心按 `/` 快速定位搜索框。管理面板还可按服务名、端口、入口或类型搜索。
@@ -133,9 +142,17 @@ $env:WNGINX_ALLOW_REMOTE_ADMIN = "1"
 - `logs` 中每项记录标准输出、错误、启停及请求路径，访问日志不记录查询串，后端自行输出的日志可能包含敏感数据。单个日志约 1 MiB 轮转，保留一份备份。面板显示最近 300 行。删除服务保留原目录和历史日志。
 - 静态站点仅支持 GET 和 HEAD，支持 Range、已知 MIME 和 `index.html`。不列目录，拒绝点文件、隐藏文件和重解析点等危险路径。SPA 回退只对请求 HTML 的无扩展名导航生效。仅挂载可信的构建产物目录，普通 JSON、源码或硬链接也可能被访问。
 
+### 图片迁移和备份
+
+首次启动时，如果 `services.json` 含旧版 Base64 图片，程序会校验整份配置，将原文件原样备份为同目录的 `services.json.<唯一标识>.bak`，写入图片，最后原子替换配置。备份或图片写入失败时，原配置保持不变。请检查磁盘空间和目录写权限后重试。只使用预设插图的配置无需迁移图片。
+
+迁移后，`services.json` 和管理接口 `/api/state` 的 `cardIcon`、`cardIllustration` 用 `/_wnginx/image/<内容哈希>.<扩展名>` 引用上传图片。再次编辑时可原样提交该服务已有的引用，新图片仍使用 data URL 上传。增删服务仍会重写整份服务配置，普通网关请求直接使用内存中的路由表。
+
+**备份或移动实例时，请将 `services.json` 和 `card-images\` 一起保存。** 建议停机后复制整个数据目录。迁移备份也包含明文环境变量，请妥善保管。若要回退旧版，先停止服务并另存当前数据，再用迁移前的备份还原 `services.json`。该备份不含迁移后的编辑。
+
 ## 构建与验证
 
-采用 [ASP.NET Core Native AOT](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot) 和 [YARP Direct Forwarding](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/servers/yarp/direct-forwarding)。Kestrel 在两个端口分别处理网站与控制台。路由按配置变更更新，使用 System.Text.Json 源生成，原生 HTML、CSS 和 JavaScript 嵌入 EXE。无需前端构建链。
+采用 [ASP.NET Core Native AOT](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot) 和 [YARP Direct Forwarding](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/servers/yarp/direct-forwarding)。Kestrel 在两个端口分别处理网站与控制台。路由按配置变更更新，使用 System.Text.Json 源生成。构建和发布会把前端资源复制到输出目录，发布脚本将它们一同打入 `artifacts\Wnginx-win-x64.zip`。无需前端构建链。
 
 Windows x64 构建环境需要 .NET 11 SDK、Visual Studio C++ 桌面工具和 Windows SDK。项目根目录执行以下命令。
 

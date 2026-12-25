@@ -502,9 +502,18 @@ function readConfig() {
 // Only insert validated, local image sources in the open editor. The table
 // remains lightweight even if each service has an uploaded illustration.
 const defaultSymbol = { node: "summit", bun: "orbit", python: "wave", exe: "grid", static: "forest", proxy: "dunes" };
-const isImage = value => typeof value === "string" && /^data:image\/(?:png|jpeg|webp);base64,/.test(value);
+const isImage = value => typeof value === "string" && (
+  /^data:image\/(?:png|jpeg|webp);base64,/.test(value) ||
+  /^\/_wnginx\/image\/[a-f0-9]{64}\.(?:png|jpg|webp)$/.test(value)
+);
 const artUrl = key => "/_wnginx/art/" + key + ".svg";
 let iconImage = "", illustration = "", uploadId = 0;
+$("card").addEventListener("error", event => {
+  if (event.target.getAttribute("src")?.startsWith("/_wnginx/image/")) {
+    message("upload-status", "无法加载已保存的图片，请检查数据目录中的 card-images 文件夹或重新上传。");
+  }
+}, true);
+
 function randomIllustration() {
   const usage = new Map(Object.keys(state.illustrations).filter(key => key !== illustration).map(key => [key, 0]));
   for (const {config} of state.services) {
@@ -532,7 +541,7 @@ function renderCard() {
   glyph.classList.toggle("initials", !iconImage && [...text].length > 2 && !/\p{Extended_Pictographic}/u.test(text));
   glyph.dataset.symbol = iconImage || text ? "" : defaultSymbol[kind];
   if (iconImage) {
-    if (glyph.firstChild?.src !== iconImage) {
+    if (glyph.firstChild?.getAttribute?.("src") !== iconImage) {
       const img = element("img");
       img.src = iconImage;
       img.alt = "";

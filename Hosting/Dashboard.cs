@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.NetworkInformation;
-using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Wnginx;
@@ -9,40 +8,7 @@ namespace Wnginx;
 internal sealed record AppCard(string Title, string Description, string[] Tags, string Icon, string Illustration,
     string Href, string Mode, string Symbol, string ClickUrl, long Clicks, long Visits, long Heat);
 
-internal sealed record CardImage(byte[] Bytes, string ContentType, string Url)
-{
-    public static CardImage? Parse(string source, int limitKiB)
-    {
-        if (!source.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return null;
-        int comma = source.IndexOf(',');
-        string type = (comma > 0 ? source[..comma] : "") switch
-        {
-            "data:image/png;base64" => "image/png",
-            "data:image/jpeg;base64" => "image/jpeg",
-            "data:image/webp;base64" => "image/webp",
-            _ => throw new ArgumentException("卡片图片仅支持 PNG、JPEG 或 WebP 格式。")
-        };
-        var encoded = source.AsSpan(comma + 1);
-        var limit = limitKiB * 1024;
-        if (encoded.Length > (limit + 2) / 3 * 4)
-            throw new ArgumentException($"卡片图片不能超过 {limitKiB} KiB。");
-        var buffer = new byte[encoded.Length / 4 * 3];
-        if (!Convert.TryFromBase64Chars(encoded, buffer, out var length) || length > limit || length < 12)
-            throw new ArgumentException("无效的图片数据。");
-        var bytes = buffer.AsSpan(0, length);
-        bool matches = type switch
-        {
-            "image/png" => bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
-            "image/jpeg" => bytes.StartsWith(new byte[] { 255, 216, 255 }),
-            _ => bytes.StartsWith("RIFF"u8) && bytes[8..].StartsWith("WEBP"u8)
-        };
-        if (!matches) throw new ArgumentException("图片数据与文件类型不一致。");
-        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        return new(bytes.ToArray(), type, "/_wnginx/image/" + hash);
-    }
-}
-
-internal sealed class Dashboard(Services services, ProcessManager processes, TrafficStore traffic, NoticeStore notices)
+internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeStore notices)
 {
     private const string Base = "/_wnginx";
     public static readonly IReadOnlyDictionary<string, string> Presets = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -52,15 +18,15 @@ internal sealed class Dashboard(Services services, ProcessManager processes, Tra
         ["aurora"] = "极光", ["lighthouse"] = "灯塔", ["balloons"] = "热气球",
         ["city"] = "夜城", ["sakura"] = "樱花", ["reef"] = "珊瑚礁"
     };
-    private static readonly Dictionary<string, (byte[] Bytes, string Type)> Assets = ReadAssets();
+    private static readonly Dictionary<string, WebAsset> Assets = BuildAssets();
     public static bool IsPreset(string value) => Presets.ContainsKey(value);
     public static bool IsReserved(string path) => path == Base || path.StartsWith(Base + "/", StringComparison.Ordinal);
 
-    private static Dictionary<string, (byte[], string)> ReadAssets()
+    private static Dictionary<string, WebAsset> BuildAssets()
     {
-        var assets = new Dictionary<string, (byte[], string)>(StringComparer.Ordinal);
+        var assets = new Dictionary<string, WebAsset>(StringComparer.Ordinal);
         void Add(string file, string type) =>
-            assets[Base + "/" + file] = (WebAssets.Read("Dashboard/" + file), type);
+            assets[Base + "/" + file] = new("Dashboard/" + file, type);
         Add("index.html", "text/html; charset=utf-8");
         Add("dashboard.css", "text/css; charset=utf-8");
         Add("dashboard.js", "text/javascript; charset=utf-8");
@@ -80,14 +46,11 @@ internal sealed class Dashboard(Services services, ProcessManager processes, Tra
             ? c.Prefix + "/" : c.Prefix;
         var totals = traffic.Read(c.Id);
         return new(string.IsNullOrWhiteSpace(c.CardTitle) ? c.Name : c.CardTitle.Trim(),
-            c.CardDescription.Trim(), c.Tags, c.IconImage?.Url ?? c.CardIcon.Trim(),
-            c.IllustrationImage?.Url ?? $"{Base}/art/{c.CardIllustration}.svg",
+            c.CardDescription.Trim(), c.Tags, c.CardIcon.Trim(),
+            IsPreset(c.CardIllustration) ? $"{Base}/art/{c.CardIllustration}.svg" : c.CardIllustration,
             href, c.RouteMode, DefaultSymbol(c.Kind), $"{Base}/click/{c.Id}",
             totals.Clicks, totals.Visits, totals.Heat);
     }
-
-    private bool Running(Mount mount) => mount.Enabled &&
-        (!mount.Config.Managed || processes.Status(mount.Config.Id).State == "running");
 
     private AppCard[] List(IPAddress local)
     {
@@ -102,7 +65,7 @@ internal sealed class Dashboard(Services services, ProcessManager processes, Tra
                    listeners.Contains(new IPEndPoint(IPAddress.Any, c.Port)) ||
                    listeners.Contains(new IPEndPoint(IPAddress.IPv6Any, c.Port));
         }
-        return services.Routes.Where(m => Running(m) && Available(m.Config))
+        return services.Routes.Where(m => services.Running(m) && Available(m.Config))
             .Select(m => ToCard(m.Config))
             .OrderByDescending(c => c.Heat).ThenByDescending(c => c.Visits)
             .ThenByDescending(c => c.Clicks).ThenBy(c => c.Href, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -111,7 +74,7 @@ internal sealed class Dashboard(Services services, ProcessManager processes, Tra
     public static Task ServePresetAsync(HttpContext context, string path)
     {
         if (path.StartsWith(Base + "/art/", StringComparison.Ordinal) && Assets.TryGetValue(path, out var art))
-            return WriteAsync(context, art.Bytes, art.Type);
+            return art.ServeAsync(context);
         context.Response.StatusCode = 404;
         return Task.CompletedTask;
     }
@@ -141,7 +104,7 @@ internal sealed class Dashboard(Services services, ProcessManager processes, Tra
                 return;
             }
             var id = path[click.Length..];
-            if (!services.Routes.Any(m => m.Config.Id == id && Running(m)))
+            if (!services.Routes.Any(m => m.Config.Id == id && services.Running(m)))
             {
                 response.StatusCode = 404;
                 return;
@@ -159,7 +122,7 @@ internal sealed class Dashboard(Services services, ProcessManager processes, Tra
         if (path is "/" or Base or Base + "/") path = Base + "/index.html";
         if (Assets.TryGetValue(path, out var asset))
         {
-            await WriteAsync(context, asset.Bytes, asset.Type);
+            await asset.ServeAsync(context);
             return;
         }
         if (path == Base + "/apps.json")
@@ -177,17 +140,10 @@ internal sealed class Dashboard(Services services, ProcessManager processes, Tra
                 "application/json; charset=utf-8");
             return;
         }
-        if (path.StartsWith(Base + "/image/", StringComparison.Ordinal))
+        if (path.StartsWith(CardImages.Prefix, StringComparison.Ordinal))
         {
-            foreach (var mount in services.Routes)
-            {
-                var c = mount.Config;
-                var image = c.IconImage?.Url == path ? c.IconImage :
-                    c.IllustrationImage?.Url == path ? c.IllustrationImage : null;
-                if (image is null || !Running(mount)) continue;
-                await WriteAsync(context, image.Bytes, image.ContentType);
-                return;
-            }
+            await services.ServeImageAsync(context, path, includeStopped: false);
+            return;
         }
         response.StatusCode = 404;
     }

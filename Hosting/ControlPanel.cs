@@ -11,11 +11,11 @@ namespace Wnginx;
 internal sealed class ControlPanel(Settings settings, Services services, LoginTask login, byte[] credential,
     NoticeStore notices, bool allowRemoteAdmin)
 {
-    private static readonly Dictionary<string, (byte[] Content, string Type)> Assets = new()
+    private static readonly Dictionary<string, WebAsset> Assets = new(StringComparer.Ordinal)
     {
-        ["/"] = (WebAssets.Read("Panel/index.html"), "text/html"),
-        ["/app.css"] = (WebAssets.Read("Panel/app.css"), "text/css"),
-        ["/app.js"] = (WebAssets.Read("Panel/app.js"), "text/javascript")
+        ["/"] = new("Panel/index.html", "text/html; charset=utf-8"),
+        ["/app.css"] = new("Panel/app.css", "text/css; charset=utf-8"),
+        ["/app.js"] = new("Panel/app.js", "text/javascript; charset=utf-8")
     };
 
     public static byte[] LoadCredential(string directory, bool reset, bool background)
@@ -78,15 +78,19 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             return;
         }
         var path = request.Path.Value ?? "";
+        if (path.StartsWith(CardImages.Prefix, StringComparison.Ordinal))
+        {
+            await services.ServeImageAsync(context, path, includeStopped: true);
+            return;
+        }
         if (path.StartsWith("/_wnginx/art/", StringComparison.Ordinal))
         {
             await Dashboard.ServePresetAsync(context, path);
             return;
         }
-        if (HttpMethods.IsGet(request.Method) && Assets.TryGetValue(path, out var asset))
+        if (Assets.TryGetValue(path, out var asset))
         {
-            response.ContentType = asset.Type + "; charset=utf-8";
-            await response.Body.WriteAsync(asset.Content, context.RequestAborted);
+            await asset.ServeAsync(context);
             return;
         }
 
