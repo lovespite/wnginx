@@ -83,6 +83,10 @@ button.danger { background: var(--red); border-color: var(--red); color: white }
 .listener code { color: #364f54; font-size: 14px }
 #all-addresses { padding: 2px 7px; font-size: 12px; border-radius: 5px; color: #78501f; background: #fff0d7 }
 .actions button { padding: 10px 17px }
+#package-result {
+  margin-bottom: 16px; padding: 9px 12px 9px 16px; border: 1px solid #c3e3d2; border-radius: 10px;
+  background: var(--soft); color: var(--accent); overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
 .panel { background: white; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 2px 3px #13272004 }
 .toolbar { justify-content: space-between; padding: 16px 23px; border-bottom: 1px solid var(--line) }
 #filters { gap: 5px }
@@ -102,7 +106,7 @@ th { background: #f9fafb; padding-block: 12px; color: var(--muted); font-weight:
 th:first-child, td:first-child { padding-left: 24px; width: 20% }
 th:nth-child(2) { width: 11% }
 th:nth-child(5) { width: 158px }
-th:last-child, td:last-child { width: 206px; padding-right: 22px; text-align: right }
+th:last-child, td:last-child { width: 238px; padding-right: 22px; text-align: right }
 tbody tr:last-child td { border: 0 }
 .name .type {
   flex: none; width: 36px; height: 36px; display: grid; place-items: center;
@@ -148,7 +152,7 @@ dialog::backdrop { background: #112e345c }
 form input:not([type=checkbox]), form textarea, form select { width: 100%; min-width: 0; font-weight: 400 }
 textarea { resize: vertical }
 .check { cursor: pointer; gap: 8px; width: fit-content }
-.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent) }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); flex: none }
 form p { font-size: 13px }
 #editor { width: min(660px, 94%); overflow: hidden }
 #config { max-height: 92dvh; display: flex; flex-direction: column }
@@ -160,6 +164,17 @@ form p { font-size: 13px }
 #form-error { margin: 0 24px 18px }
 #path-help, .hint { margin-top: -9px }
 #routing { gap: 13px }
+#source { padding: 4px; gap: 4px; background: #f0f4f5; border-radius: 10px }
+#source button { flex: 1; padding: 7px 4px; border: 0; background: transparent; color: var(--muted); font-size: 13px }
+#source button:hover { color: var(--ink) }
+#source [aria-pressed=true] { background: white; box-shadow: 0 1px 3px #16333718; color: var(--accent); font-weight: 600 }
+#package, #zip-options { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) }
+#package { padding: 13px; border: 1px dashed #b7ceca; border-radius: 9px; background: #f8fbfa; overflow-wrap: anywhere }
+#zip-name { color: var(--muted); font-size: 13px }
+#zip-choose { font-size: 13px; color: var(--accent); font-weight: 600; border-color: #bed8d0 }
+#zip-status { color: var(--accent) }
+#zip-options { padding-top: 10px; border-top: 1px solid var(--line) }
+#zip-policy.warning { color: var(--red) }
 #identity-options { margin: 0; padding: 0 0 0 21px; min-width: 0; border: 0; border-left: 3px solid var(--line); overflow-wrap: anywhere }
 #identity-options .grid { margin-bottom: 7px }
 @media (min-width: 621px) {
@@ -213,6 +228,23 @@ form p { font-size: 13px }
 #presets button { font-size: 12px; padding: 3px; gap: 4px; display: grid; grid-template-columns: minmax(0, 1fr); color: var(--muted) }
 #presets button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600 }
 #presets img { width: 100%; aspect-ratio: 2.5; object-fit: cover; border-radius: 5px }
+#site-files { width: min(700px, 94%) }
+#site-files p, #text-editor p, #files-up { font-size: 13px }
+#files-path { overflow-wrap: anywhere; color: var(--accent) }
+#files-list {
+  margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  max-height: 52dvh; overflow: auto; overscroll-behavior: contain;
+}
+#files-list li + li { border-top: 1px solid var(--line) }
+#files-list .grow { min-width: 0 }
+#files-list li > .flex { text-align: left; padding: 12px 14px; border: 0; border-radius: 0; color: var(--muted) }
+#files-list li > button { color: var(--accent) }
+#files-list button:focus-visible { outline-offset: -3px }
+#files-list small { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
+#files-list .icon { flex: none }
+#text-editor { width: min(880px, 94%) }
+#text-title { font-size: 16px }
+#text-source { width: 100%; height: 54dvh; line-height: 1.65; tab-size: 2; white-space: pre }
 #news-manager { width: min(680px, 94%) }
 #news-manager p, #news-editor p, #news-count { font-size: 13px }
 #news-count, #news-location, #news-list small { color: var(--muted) }
@@ -305,6 +337,7 @@ main > .alert { margin-bottom: 18px }
   .system { display: none }
   .listener { flex-wrap: wrap }
   .actions { flex: none }
+  .actions button { padding-inline: 10px }
 }
 @media (max-width: 620px) {
   footer { flex-direction: column; text-align: center }
@@ -314,6 +347,7 @@ main > .alert { margin-bottom: 18px }
   #connection { font-size: 0; gap: 0 }
   .heading { margin: 22px 0 18px; gap: 16px; align-items: stretch; flex-direction: column }
   .actions button { flex: 1; padding-inline: 10px }
+  .actions { gap: 6px }
   .toolbar { flex-direction: column; padding: 12px; gap: 12px; align-items: stretch }
   .search input { width: 100% }
   #filters button { flex: 1; padding-inline: 5px }
@@ -332,7 +366,8 @@ main > .alert { margin-bottom: 18px }
   .news-upload { align-items: start; flex-direction: column }
   #news-list li { padding: 10px; gap: 4px }
   #news-list .controls span { display: none }
-  #news-editor .modal-foot { flex-wrap: wrap }
+  #news-editor .modal-foot, #text-editor .modal-foot { flex-wrap: wrap }
+  #text-status { flex: 1 0 100% }
   #notice-footer { gap: 6px; flex-wrap: wrap }
   #notice-footer button { padding-inline: 9px; font-size: 13px }
   #format { gap: 1px; padding: 5px }
@@ -343,6 +378,9 @@ main > .alert { margin-bottom: 18px }
 @media (max-width: 380px) {
   .topbar .wrap { gap: 4px }
   #dashboard { padding-right: 4px }
+  .actions .icon { display: none }
+  #source button { font-size: 12px }
+  .controls { gap: 3px }
 }
 @media (max-width: 360px) {
   .brand { gap: 5px; font-size: 17px }

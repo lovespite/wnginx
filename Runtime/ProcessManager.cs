@@ -156,6 +156,8 @@ internal sealed class ProcessManager(string dataDirectory, string listenAddress)
         info.Environment["HOST"] = service.Redirect ? listenAddress : "127.0.0.1";
         info.Environment["PORT"] = service.Port.ToString(CultureInfo.InvariantCulture);
         info.Environment["WNGINX_PREFIX"] = service.Redirect ? "/" : service.Prefix;
+        if (service.Packaged)
+            info.Environment["WNGINX_DATA_DIR"] = Path.Join(dataDirectory, "servers", service.Id, "data");
         if (service.Kind == "python")
         {
             info.Environment["PYTHONUNBUFFERED"] = "1";

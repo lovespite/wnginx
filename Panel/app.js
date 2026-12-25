@@ -7,17 +7,21 @@ const managed = kind => !["static", "proxy"].includes(kind);
 let state, editing, filter = "all", revision = 0, toastTimeout, busy = false;
 let initialArgs, initialEnv;
 
-async function api(path, body) {
-  const init = { cache: "no-store", signal: AbortSignal.timeout(20000) };
+async function api(path, body, signal) {
+  // Uploading and backing up a site can outlive the timeout used for panel queries.
+  const multipart = body instanceof FormData;
+  const init = { cache: "no-store", signal: signal ?? (multipart ? undefined : AbortSignal.timeout(20000)) };
   if (body !== undefined) {
     init.method = "POST";
-    init.headers = { "Content-Type": "application/json", "X-Wnginx": "1" };
-    init.body = JSON.stringify(body);
+    init.headers = { "X-Wnginx": "1" };
+    if (!multipart) init.headers["Content-Type"] = "application/json";
+    init.body = multipart ? body : JSON.stringify(body);
   }
   const response = await fetch("/api/" + path, init);
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = new Error(data?.error || "请求失败，HTTP " + response.status);
+    const error = new Error((data?.error || "请求失败，HTTP " + response.status) +
+      (data?.source ? "（来源：" + data.source + "）" : ""));
     error.saved = data?.saved === true;
     throw error;
   }
@@ -108,7 +112,8 @@ function serviceRow(service, query) {
   const title = element("div");
   const heading = element("strong", "truncate", c.name);
   heading.title = c.name;
-  title.append(heading, element("small", "truncate", kinds[c.kind] + (c.autoStart ? " · 自动启动" : "")));
+  title.append(heading, element("small", "truncate", kinds[c.kind] + (service.packageRoot ? " · ZIP" : "") +
+    (c.autoStart ? " · 自动启动" : "")));
   if (c.tags?.length) {
     const summary = element("div", "service-tags");
     renderTagSummary(summary, c.tags, query);
@@ -153,9 +158,10 @@ function serviceRow(service, query) {
   if (managed(c.kind)) {
     controls.append(button("refresh", "重启", () => mutate(path + "restart", {}, "已重启 " + c.name)));
   }
+  if (service.packageRoot) controls.append(button("folder", "浏览网站文件", () => openSiteFiles(c)));
   controls.append(
     button("logs", "查看日志", () => viewLogs(c)),
-    button("edit", "编辑", () => openEditor(c)),
+    button("edit", service.packageRoot ? "编辑服务或更新 ZIP" : "编辑", () => openEditor(c)),
     button("delete", "删除", () => confirmChange(
       "删除服务？", "将移除“" + c.name + "”的配置并停止对应的托管进程或路由，保留本机文件。",
       "删除", () => mutate(path + "delete", {}, "已删除 " + c.name, $("confirm")), true), "remove")
@@ -205,7 +211,7 @@ async function refresh(manual = false) {
     $("task").setAttribute("aria-checked", String(state.loginTask));
     $("connection").textContent = "已连接";
     $("connection").className = "live";
-    for (const id of ["create", "mount", "copy-listen", "task", "open-notice", "open-news"]) $(id).disabled = false;
+    for (const id of ["create", "mount", "upload-package", "copy-listen", "task", "open-notice", "open-news"]) $(id).disabled = false;
     message("error");
     if (changed) render();
     if (manual) toast("服务状态已刷新");
@@ -226,11 +232,12 @@ async function mutate(path, body, feedback, dialog) {
   message("operation-error");
   pane.inert = true;
   try {
-    await api(path, body);
+    const result = await api(path, body);
     dialog?.close();
     if (dialog === $("editor")) clearFilter();
     await refresh();
-    toast(feedback);
+    if (typeof feedback === "function") feedback(result);
+    else toast(feedback);
   } catch (error) {
     await refresh();
     // Creation can persist even if the process failed to start. Keep the saved
@@ -409,15 +416,128 @@ function updateIdentityOptions(files, direct, prefix) {
     : "明文用户名按 UTF-8 传递。如果后端只支持 ASCII 请求头，请选择 Base64。";
 }
 
-function openEditor(config = {}, kind = "node") {
+let source, packageRoot, inspection, checkedFile, imageBusy;
+const sourceDrafts = new Map();
+const zipFile = $("zip-file");
+const zipMax = 50 * 1024 * 1024;
+
+function clearZip() {
+  inspection?.abort();
+  inspection = checkedFile = null;
+  zipFile.value = "";
+  $("zip-full").checked = $("zip-overwrite").checked = false;
+  message("zip-status");
+  message("zip-error");
+}
+
+function setSource(mode) {
+  if (source === mode) return;
+  if (source) {
+    const fields = ["kind", "entry", "port", "cwd", "args", "env"];
+    sourceDrafts.set(source, Object.fromEntries(fields.map(id => [id, $(id).value])));
+    const draft = sourceDrafts.get(mode) ?? {
+      kind: mode === "static" ? "static" : "node", entry: "", port: "", cwd: "", args: "", env: ""
+    };
+    for (const [id, value] of Object.entries(draft)) $(id).value = value;
+  }
+  source = mode;
+  message("form-error");
+  $("editor-title").textContent = editing.id ? "编辑服务" : mode !== "local" ? "上传 ZIP 创建网站"
+    : $("kind").value === "static" ? "挂载静态目录" : "新建服务";
+  $("source").hidden = !!editing.id;
+  for (const item of $("source").children) item.setAttribute("aria-pressed", String(item.value === mode));
+  $("package").hidden = mode === "local";
+  for (const option of $("kind").options) option.hidden = option.disabled = mode === "dynamic" && !managed(option.value);
+  $("zip-help").textContent = "最大 50 MiB。" + (mode === "static"
+    ? "根目录须包含 index.html 或 index.htm。"
+    : "仅上传可信程序。默认数据目录为包根目录下的 data。") +
+    (editing.id ? "更新包可选。" : mode === "dynamic" ? "可调整识别出的配置。" : "");
+  $("zip-overwrite-label").hidden = mode !== "dynamic";
+  if (mode !== "local" && zipFile.files.length) inspectZip();
+  else { clearZip(); updateEditor(); }
+}
+for (const item of $("source").children) item.onclick = () => setSource(item.value);
+$("zip-choose").onclick = () => zipFile.click();
+$("zip-clear").onclick = () => { clearZip(); updateEditor(); };
+
+zipFile.onchange = inspectZip;
+async function inspectZip() {
+  const file = zipFile.files[0];
+  inspection?.abort();
+  inspection = checkedFile = null;
+  message("zip-error");
+  message("zip-status");
+  $("zip-full").checked = $("zip-overwrite").checked = false;
+  if (!file) return updateEditor();
+  const job = inspection = new AbortController();
+  message("zip-status", "正在上传并校验 ZIP…");
+  updateEditor();
+  try {
+    if (!/\.zip$/i.test(file.name) || file.size > zipMax)
+      throw new Error("请选择不超过 50 MiB 的 .zip 文件。");
+    const body = new FormData();
+    body.append("file", file);
+    const info = await api("packages/inspect?kind=" + source, body, job.signal);
+    if (job !== inspection) return;
+    // Incremental packages can omit the entry point. Keep the current launch settings on updates.
+    if (!editing.id) {
+      const name = file.name.slice(0, -4);
+      if (!$("name").value) $("name").value = name.slice(0, 100);
+      if (!$("prefix").value && /^[a-zA-Z0-9_-]{1,255}$/.test(name) && name !== "_wnginx") $("prefix").value = "/" + name;
+      if (source === "dynamic") {
+        $("kind").value = info.kind;
+        $("entry").value = info.entry;
+        $("cwd").value = info.workingDirectory;
+        $("args").value = info.arguments.join("\n");
+        $("env").value = Object.entries(info.environment).map(([k, v]) => k + "=" + v).join("\n");
+        $("port").value = info.port || "";
+      }
+    }
+    checkedFile = file;
+    message("zip-status", editing.id ? "校验通过。沿用当前配置，可手动调整。" : info.hint || "校验通过。");
+  } catch (error) {
+    if (job !== inspection) return;
+    message("zip-status");
+    message("zip-error", file.name + " · " + error.message);
+  } finally {
+    if (job === inspection) {
+      inspection = null;
+      updateEditor();
+    }
+  }
+}
+
+function updateSaveButton() {
+  const requiresZip = source !== "local" && (!editing.id || zipFile.files.length > 0);
+  $("save").disabled = imageBusy || !!inspection || (requiresZip && !checkedFile);
+}
+
+function updatePackage() {
+  const file = zipFile.files[0];
+  $("zip-caption").textContent = file ? "更换 ZIP" : editing.id ? "更新 ZIP" : "选择 ZIP";
+  $("zip-name").textContent = $("zip-name").title = file ? file.name : packageRoot || "尚未选择文件";
+  $("zip-clear").hidden = !file;
+  $("zip-options").hidden = !editing.id || !checkedFile;
+  const full = $("zip-full").checked;
+  const overwrite = $("zip-overwrite").checked;
+  $("zip-policy").textContent = (full ? "全量更新将移除旧目录。" : "增量更新仅新增和替换同名文件。") +
+    (source !== "dynamic" ? "" : !overwrite ? "保留原有 data 目录。" :
+      full ? "原有 data 目录也将被移除。" : "同名数据文件会被替换。") + "更新前自动备份。";
+  $("zip-policy").classList.toggle("warning", full || overwrite);
+  updateSaveButton();
+}
+
+function openEditor(config = {}, kind = "node", mode = "local") {
   editing = config;
-  $("editor-title").textContent = config.id ? "编辑服务" : kind === "static" ? "挂载静态目录" : "新建服务";
+  packageRoot = state.services.find(item => item.config.id === config.id)?.packageRoot || "";
+  if (packageRoot) mode = config.kind === "static" ? "static" : "dynamic";
+  const relative = path => packageRoot && path ? path.slice(packageRoot.length + 1).replaceAll("\\", "/") : path || "";
   $("kind").value = config.kind || kind;
   $("name").value = config.name || "";
-  $("entry").value = config.entry || "";
+  $("entry").value = relative(config.entry);
   $("port").value = config.port || "";
   $("prefix").value = config.prefix || "";
-  $("cwd").value = config.workingDirectory || "";
+  $("cwd").value = relative(config.workingDirectory);
   $("args").value = (config.arguments || []).join("\n");
   $("env").value = Object.entries(config.environment || {}).map(([k, v]) => k + "=" + v).join("\n");
   initialArgs = $("args").value;
@@ -448,7 +568,7 @@ function openEditor(config = {}, kind = "node") {
   showSection("routing");
   message("form-error");
   message("upload-status");
-  updateEditor();
+  setSource(mode);
   $("editor").showModal();
   $("editor").scrollTop = 0;
 }
@@ -456,16 +576,29 @@ function updateEditor() {
   const kind = $("kind").value;
   const files = kind === "static";
   const direct = !files && $("route-mode").value === "redirect";
-  $("entry-label").hidden = $("entry").disabled = kind === "proxy";
-  $("entry-title").textContent = files ? "静态目录" : kind === "exe" ? "可执行文件" : "入口脚本";
-  $("entry").placeholder = "D:\\sites\\portal" + ({ static: "", exe: "\\app.exe", python: "\\main.py" }[kind] ?? "\\server.js");
-  $("port-label").hidden = $("port").disabled = files;
+  const packaged = source !== "local";
+  const detecting = !!inspection && !editing.id;
+  updatePackage();
+  $("kind").disabled = source === "static" || detecting;
+  $("args").disabled = $("env").disabled = $("cwd").disabled = detecting;
+  $("entry-label").hidden = kind === "proxy" || source === "static";
+  $("entry").disabled = detecting || $("entry-label").hidden;
+  $("entry-title").textContent = (files ? "静态目录" : kind === "exe" ? "可执行文件" : "入口脚本") +
+    (packaged ? "（相对于包根目录）" : "");
+  const entry = { static: "", exe: "app.exe", python: "main.py" }[kind] ?? "server.js";
+  $("entry").placeholder = packaged ? entry : "D:\\sites\\portal" + (entry ? "\\" + entry : "");
+  $("cwd-title").textContent = packaged ? "工作目录（相对于包根目录）" : "工作目录";
+  $("cwd").placeholder = packaged ? "留空使用包根目录" : "默认使用入口文件所在目录，例如 D:\\sites\\portal";
+  $("port-label").hidden = files;
+  $("port").disabled = detecting || files;
   $("route-label").hidden = files;
   $("strip-label").hidden = $("rewrite-label").hidden = files || direct;
   $("spa-label").hidden = $("directory-browsing-label").hidden = !files;
   $("launch-tab").hidden = !managed(kind);
   $("restart-note").hidden = !state.services.some(item => item.config.id === editing.id && managed(item.config.kind) && running(item));
-  $("save").textContent = editing.id ? "保存更改" : !$("autostart").checked ? "保存" :
+  $("restart-note").textContent = checkedFile ? "更新时将停止进程，完成后自动重启。" : "更改启动配置会重启进程，单独修改卡片不会重启。";
+  $("save").textContent = inspection ? "正在校验…" : checkedFile || (packaged && !editing.id) ?
+    (editing.id ? "更新网站" : $("autostart").checked ? "部署并启动" : "部署网站") : editing.id ? "保存更改" : !$("autostart").checked ? "保存" :
     files ? "挂载目录" : kind === "proxy" ? "保存并启用" : "保存并启动";
   const prefix = ($("prefix").value.trim() || (files ? "/docs" : "/node1")).replace(/\/+$/, "");
   const port = $("port").value || "8888";
@@ -474,15 +607,16 @@ function updateEditor() {
   updateIdentityOptions(files, direct, prefix);
   $("args").placeholder = "--port\n" + port;
   $("env").placeholder = ({ python: "PYTHONUTF8=1", node: "NODE_ENV=production", bun: "NODE_ENV=production" }[kind] || "APP_ENV=production") + "\nLOG_LEVEL=info";
-  $("default-env").textContent = "HOST=" + host + "\nPORT=" + port + "\nWNGINX_PREFIX=" + (direct ? "/" : prefix || "/");
+  $("default-env").textContent = "HOST=" + host + "\nPORT=" + port + "\nWNGINX_PREFIX=" + (direct ? "/" : prefix || "/") +
+    (source === "dynamic" ? "\nWNGINX_DATA_DIR=" + (packageRoot || "<包根目录>") + "\\data" : "");
   const example = prefix + "/api/user";
   const browsing = files && $("directory-browsing").checked;
-  $("example").textContent = files ? prefix + "/ → index.html" + (browsing ? " 或目录列表" : "")
+  $("example").textContent = files ? prefix + "/ → index.html 或 index.htm" + (browsing ? " 或目录列表" : "")
     : direct ? example + " → http://" + new URL(routeUrl("/") ?? state.listen).hostname + ":" + port + "/api/user"
     : example + " → 127.0.0.1:" + port + ($("strip").checked ? "/api/user" : example);
   $("base-note").textContent = direct
     ? "浏览器将通过当前网关的 IP 直连后端端口，移除前缀并保留请求方法。请确认后端监听地址、防火墙和访问权限允许直连。"
-    : browsing ? "访问者可以浏览没有 index.html 的目录。请确认文件名和文件内容都可以公开。"
+    : browsing ? "访问者可以浏览没有首页的目录。请确认文件名和文件内容都可以公开。"
     : !prefix ? "根路径会接收未匹配到其他服务的请求。应用中心仍可通过 /_wnginx/ 访问。"
     : "请将网站的资源和路由基路径设为 " + prefix + "/。" +
       (files ? "仅挂载可公开访问的构建目录。" : "应用需自行设置 Cookie Path。");
@@ -654,7 +788,8 @@ async function resizeImage(file, asIcon) {
 }
 
 function lockImages(locked) {
-  $("save").disabled = locked;
+  imageBusy = locked;
+  updateSaveButton();
   for (const control of document.querySelectorAll("#card .asset-row button")) control.disabled = locked;
 }
 for (const part of ["icon", "art"]) {
@@ -691,7 +826,10 @@ for (const part of ["icon", "art"]) {
 }
 $("editor").onclose = () => {
   ++uploadId;
+  clearZip();
   lockImages(false);
+  sourceDrafts.clear();
+  source = packageRoot = null;
   $("sample-art").removeAttribute("src");
   $("sample-icon").replaceChildren();
   iconImage = illustration = "";
@@ -733,6 +871,8 @@ async function refreshLogs() {
 
 $("create").onclick = () => openEditor();
 $("mount").onclick = () => openEditor({}, "static");
+$("upload-package").onclick = () => openEditor({}, "static", "static");
+$("package-dismiss").onclick = () => { $("package-result").hidden = true; };
 $("copy-listen").onclick = () => copy(routeUrl("/"));
 $("refresh").onclick = () => {
   message("operation-error");
@@ -759,12 +899,46 @@ $("config").oninput = event => {
   message("form-error");
   if (event.target !== tagInput) updateEditor();
 };
+function deployPackage(config) {
+  const body = new FormData();
+  const full = $("zip-full").checked;
+  const overwriteData = $("zip-overwrite").checked;
+  body.append("file", checkedFile);
+  body.append("config", JSON.stringify({
+    ...config, entry: config.entry.replaceAll("\\", "/"), workingDirectory: config.workingDirectory.replaceAll("\\", "/")
+  }));
+  body.append("full", String(full));
+  body.append("overwriteData", String(overwriteData));
+  const submit = async () => {
+    $("package-result").hidden = true;
+    $("save").textContent = "正在部署…";
+    await mutate("packages", body, result => {
+      $("package-summary").textContent = "“" + config.name + "”部署成功。新增 " + result.created +
+        " 个文件，更新 " + result.updated + " 个文件，跳过 " + result.skipped + " 个文件，移除 " + result.removed + " 个文件。";
+      $("package-result").hidden = false;
+      $("package-result").scrollIntoView({ block: "nearest" });
+    }, $("editor"));
+    if ($("editor").open) updateEditor();
+  };
+  if (full || overwriteData) {
+    confirmChange("确认更新“" + config.name + "”？", $("zip-policy").textContent, "确认更新", () => {
+      $("confirm").close();
+      submit();
+    }, true);
+  } else submit();
+}
 $("config").onsubmit = event => {
   event.preventDefault();
   message("form-error");
-  if (composingTag || !commitTags()) return;
+  if ($("save").disabled || composingTag || !commitTags()) return;
   try {
     const config = readConfig();
+    if (checkedFile) return deployPackage(config);
+    if (packageRoot) {
+      const absolute = value => value ? packageRoot + "\\" + value.replaceAll("/", "\\") : packageRoot;
+      config.entry = absolute(config.entry);
+      if (managed(config.kind)) config.workingDirectory = absolute(config.workingDirectory);
+    }
     mutate("services", config, "已保存 " + config.name, $("editor"));
   } catch (error) {
     message("form-error", error.message);
@@ -773,6 +947,100 @@ $("config").onsubmit = event => {
 };
 $("log-refresh").onclick = refreshLogs;
 
+const siteFiles = $("site-files"), textEditor = $("text-editor"), textSource = $("text-source");
+let fileApi, fileDirectory, textFile, textOriginal, fileHint;
+
+function openSiteFiles(config) {
+  fileApi = "services/" + encodeURIComponent(config.id) + "/";
+  fileDirectory = "";
+  fileHint = managed(config.kind) ? "修改后可能需要重启服务。" : "保存后立即更新网站文件。";
+  $("files-title").textContent = config.name + " · 网站文件";
+  $("files-list").replaceChildren();
+  $("files-list").hidden = $("files-up").disabled = true;
+  $("files-path").textContent = "/";
+  siteFiles.showModal();
+  listSiteFiles("");
+}
+
+function fileRow({ name, directory, size, editable }) {
+  const path = fileDirectory ? fileDirectory + "/" + name : name;
+  const row = element("li", "flex");
+  const label = element("bdi", "grow truncate", name);
+  label.title = name;
+  const bytes = size < 1024 ? size + " B" : size < 1024 * 1024 ? (size / 1024).toFixed(1) + " KiB"
+    : (size / (1024 * 1024)).toFixed(1) + " MiB";
+  const link = element(directory || editable ? "button" : "div", "flex grow");
+  if (directory || editable) link.onclick = () => directory ? listSiteFiles(path) : editSiteFile(path);
+  link.append(icon(directory ? "folder" : "logs"), label);
+  if (!directory) link.append(element("small", "", bytes));
+  if (editable && !directory) link.append(icon("edit"));
+  row.append(link);
+  return row;
+}
+
+async function listSiteFiles(path) {
+  message("files-status", "正在读取目录…");
+  const listing = await dialogRequest(siteFiles, () => api(fileApi + "files?path=" + encodeURIComponent(path)));
+  message("files-status", listing && !listing.entries.length ? "此目录为空。" : "");
+  if (!listing) return;
+  fileDirectory = listing.path;
+  $("files-up").disabled = !fileDirectory;
+  $("files-path").textContent = "/" + fileDirectory;
+  $("files-list").replaceChildren(...listing.entries.map(fileRow));
+  $("files-list").hidden = !listing.entries.length;
+  $("files-list").scrollTop = 0;
+}
+$("files-up").onclick = () => listSiteFiles(fileDirectory.split("/").slice(0, -1).join("/"));
+$("files-refresh").onclick = () => listSiteFiles(fileDirectory);
+
+async function editSiteFile(path) {
+  const file = await dialogRequest(siteFiles, () => api(fileApi + "text?path=" + encodeURIComponent(path)));
+  if (!file) return;
+  textFile = file;
+  $("text-path").textContent = file.path;
+  textSource.value = file.content;
+  textOriginal = textSource.value;
+  $("text-save").disabled = true;
+  message("text-status", fileHint);
+  message("text-error");
+  textEditor.showModal();
+}
+textSource.oninput = () => {
+  $("text-save").disabled = textSource.value === textOriginal;
+  message("text-status", $("text-save").disabled ? fileHint : "有未保存的修改。" + fileHint);
+};
+$("text-save").onclick = async () => {
+  const newline = textFile.content.match(/\r\n?|\n/)?.[0] || "\n";
+  const content = textSource.value.replaceAll("\n", newline);
+  const file = await dialogRequest(textEditor, () => api(fileApi + "text", { ...textFile, content }));
+  if (!file) return;
+  textFile = file;
+  textOriginal = textSource.value;
+  $("text-save").disabled = true;
+  message("text-status", "文件已保存。" + fileHint);
+};
+textSource.onkeydown = event => {
+  if (event.ctrlKey && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    $("text-save").click();
+  }
+};
+function closeTextEditor() {
+  if (busy) return;
+  if (textSource.value === textOriginal) textEditor.close();
+  else confirmChange("放弃未保存的修改？", textFile.path, "放弃修改", () => {
+    $("confirm").close();
+    textEditor.close();
+  }, true);
+}
+$("text-close").onclick = $("text-back").onclick = closeTextEditor;
+textEditor.oncancel = event => { event.preventDefault(); closeTextEditor(); };
+textEditor.onclose = () => {
+  textSource.value = textOriginal = "";
+  textFile = null;
+  if (siteFiles.open) listSiteFiles(fileDirectory);
+};
+
 const newsManager = $("news-manager");
 const newsEditor = $("news-editor");
 const newsSource = $("news-html");
@@ -780,11 +1048,15 @@ const newsPreview = $("news-preview");
 const newsToggle = $("news-preview-toggle");
 const newsDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 
-async function newsRequest(dialog, action) {
+function newsRequest(dialog, action) {
+  message("news-status");
+  return dialogRequest(dialog, action);
+}
+
+async function dialogRequest(dialog, action) {
   if (busy) return;
   const errorId = dialog.querySelector('[role="alert"]').id;
   message(errorId);
-  message("news-status");
   busy = dialog.inert = true;
   try {
     return await action();

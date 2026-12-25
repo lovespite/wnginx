@@ -61,7 +61,7 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
         var listeners = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().ToHashSet();
         bool Available(ServiceConfig c)
         {
-            if (c.Kind == "static") return StaticSite.IsAvailable(c.Entry, c.DirectoryBrowsing);
+            if (c.Kind == "static") return StaticSite.IsAvailable(c.Entry, c.DirectoryBrowsing, c.PreferHtm);
             var ip = c.Redirect ? local : IPAddress.Loopback;
             return listeners.Contains(new IPEndPoint(ip, c.Port)) ||
                    listeners.Contains(new IPEndPoint(IPAddress.Any, c.Port)) ||

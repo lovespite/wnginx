@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 
 from static_checks import check_static
 from process_checks import check_processes
+from package_checks import check_packages
 from dashboard_checks import check_dashboard, PNG_URL
 from identity_checks import check_identity, check_unconfigured_login
 from news_checks import check_news, read_news
@@ -204,6 +205,7 @@ def suite(folder: Path, upstream: int):
         print("PASS application dashboard, metadata isolation, availability and 307 direct routes")
         check_static(folder, admin, request)
         print("PASS static files, range, SPA and path constraints")
+        check_packages(Path(cli[-1]), admin, request, call, panel, auth)
         check_processes(folder, admin, request)
 
         config = {"kind": "proxy", "name": "One", "prefix": "/node2", "port": upstream, "tags": ["开发", "Dev Tools"]}

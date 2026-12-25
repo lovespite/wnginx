@@ -4,9 +4,10 @@ namespace Wnginx;
 
 // Writes are serialized. Readers see a complete, sorted route table, including
 // disabled mounts, so stopping a child cannot expose a parent's content.
-internal sealed class Services
+internal sealed partial class Services
 {
     private readonly Lock _gate = new();
+    private readonly string _directory;
     private readonly Settings _settings;
     private readonly ProcessManager _processes;
     private readonly TrafficStore _traffic;
@@ -18,6 +19,7 @@ internal sealed class Services
 
     public Services(string directory, Settings settings, ProcessManager processes, TrafficStore traffic)
     {
+        _directory = directory;
         _settings = settings;
         _processes = processes;
         _traffic = traffic;
@@ -106,7 +108,7 @@ internal sealed class Services
                     new ProcessState(_enabled.Contains(config.Id) ? "active" : "disabled", null, null);
                 var stats = _traffic.Read(config.Id);
                 return new ServiceView(config, state.State, state.Pid, state.ExitCode,
-                    stats.Clicks, stats.Visits, stats.Heat);
+                    stats.Clicks, stats.Visits, stats.Heat, config.Packaged ? PackageFiles.Root(_directory, config) : "");
             }).ToArray();
         }
     }
@@ -172,6 +174,28 @@ internal sealed class Services
         _images.RemoveUnused(previous.CardIllustration, next);
     }
 
+    private ServiceConfig Prepare(ServiceConfig config, ServiceConfig? old, Dictionary<string, byte[]> uploads, bool checkFiles)
+    {
+        if (config.CardIllustration == "")
+            config = config with { CardIllustration = old?.CardIllustration ?? PickIllustration(IllustrationUsage()) };
+        // An edit can retain its own images. New images must pass upload validation.
+        if ((CardImages.IsReference(config.CardIcon) && config.CardIcon != old?.CardIcon) ||
+            (CardImages.IsReference(config.CardIllustration) && config.CardIllustration != old?.CardIllustration))
+            throw new ArgumentException("图片引用无效，请重新上传。");
+        config = CardImages.ExtractUploads(config, uploads);
+        config.Validate(_settings, checkFiles);
+        if (config.Prefix == "/" && old?.Prefix != "/")
+            throw new ArgumentException("根路径已用于应用中心，请为服务指定独立路径。");
+        CheckUnique(config, _configs.Where(c => c != old));
+        return config;
+    }
+
+    private bool IsLive(ServiceConfig service) => service.Managed
+        ? _processes.Status(service.Id).State == "running" : _enabled.Contains(service.Id);
+
+    private ServiceConfig[] WithService(ServiceConfig config, ServiceConfig? old) => old is null
+        ? [.. _configs, config] : _configs.Select(c => c == old ? config : c).ToArray();
+
     public void Save(ServiceConfig config)
     {
         lock (_gate)
@@ -179,22 +203,14 @@ internal sealed class Services
             ServiceConfig? old = null;
             if (config.Id == "") config = config with { Id = Guid.NewGuid().ToString("N") };
             else old = Find(config.Id);
-            if (config.CardIllustration == "")
-                config = config with { CardIllustration = old?.CardIllustration ?? PickIllustration(IllustrationUsage()) };
-            // An edit can retain its own images. New images must pass upload validation.
-            if ((CardImages.IsReference(config.CardIcon) && config.CardIcon != old?.CardIcon) ||
-                (CardImages.IsReference(config.CardIllustration) && config.CardIllustration != old?.CardIllustration))
-                throw new ArgumentException("图片引用无效，请重新上传。");
+            config = config with { Packaged = old?.Packaged == true, PreferHtm = old?.PreferHtm == true };
+            if (config.Packaged && PackageRoot(config) != PackageRoot(old!))
+                throw new ArgumentException("不能在静态网站和动态网站之间切换。");
             var uploads = new Dictionary<string, byte[]>();
-            config = CardImages.ExtractUploads(config, uploads);
-            config.Validate(_settings, checkFiles: true);
-            if (config.Prefix == "/" && old?.Prefix != "/")
-                throw new ArgumentException("根路径已用于应用中心，请为服务指定独立路径。");
-            CheckUnique(config, _configs.Where(c => c != old));
-            var run = old is null ? config.AutoStart : (!old.AutoStart && config.AutoStart) ||
-                (old.Managed ? _processes.Status(old.Id).State == "running" : _enabled.Contains(old.Id));
-            Commit(old is null ? [.. _configs, config] : _configs.Select(c => c == old ? config : c).ToArray(),
-                uploads, old);
+            config = Prepare(config, old, uploads, checkFiles: true);
+            if (config.Packaged) CheckPackagePaths(config, PackageRoot(old!));
+            var run = old is null ? config.AutoStart : (!old.AutoStart && config.AutoStart) || IsLive(old);
+            Commit(WithService(config, old), uploads, old);
             try
             {
                 // Updating presentation or proxy options should not interrupt live connections.

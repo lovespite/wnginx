@@ -97,7 +97,8 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
                 if (config.Kind == "static")
                 {
                     var suffix = mount.Depth == 0 ? request.Path : new PathString(path[config.Prefix.Length..]);
-                    await StaticSite.ServeAsync(context, config.Entry, suffix, config.Spa, config.DirectoryBrowsing);
+                    await StaticSite.ServeAsync(context, config.Entry, suffix, config.Spa, config.DirectoryBrowsing,
+                        preferHtm: config.PreferHtm);
                 }
                 else
                 {

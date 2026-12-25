@@ -64,11 +64,16 @@
       </div>
       <div class="actions flex">
         <button id="mount" disabled><svg class="icon"><use href="#i-folder"/></svg>挂载目录</button>
+        <button id="upload-package" disabled><svg class="icon"><use href="#i-upload"/></svg>上传 ZIP</button>
         <button class="primary" id="create" disabled><svg class="icon"><use href="#i-add"/></svg>新建服务</button>
       </div>
     </div>
     <div class="alert" id="error" role="alert" hidden></div>
     <div class="alert" id="operation-error" role="alert" hidden></div>
+    <div class="flex" id="package-result" hidden>
+      <span class="grow" id="package-summary" role="status"></span>
+      <button class="icon-btn" id="package-dismiss" aria-label="关闭部署结果"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
     <section class="panel" aria-label="服务列表">
       <div class="toolbar flex">
         <div id="filters" class="flex" role="group" aria-label="按状态筛选">
@@ -96,7 +101,7 @@
           <g fill="#288b77" stroke="#fff" stroke-width="2"><circle cx="121" cy="54" r="4"/><circle cx="211" cy="24" r="4"/><circle cx="211" cy="84" r="4"/></g>
         </svg>
         <h2>添加第一个服务</h2>
-        <p>从同一入口访问多个网站。<br>你可以启动本机程序、代理已有端口或挂载静态目录。</p>
+        <p>从同一入口访问多个网站。<br>上传 ZIP 部署网站，也可以启动本机程序、代理已有端口或挂载静态目录。</p>
       </div>
       <div id="no-match" class="empty" hidden>
         <h2>没有匹配的服务</h2><button id="reset">清除筛选</button>
@@ -115,7 +120,7 @@
     </section>
   </main>
   <footer class="wrap">
-    <span>Wnginx · 前端 v1.4.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
+    <span>Wnginx · 前端 v1.5.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
     <span>Powered by <a href="mailto:{{supportEmail}}" title="联系技术支持">{{supportEmail}}</a></span>
   </footer>
   <dialog id="editor" aria-labelledby="editor-title">
@@ -130,6 +135,27 @@
       </div>
       <div class="editor-content">
       <section class="modal-body" id="routing">
+        <div id="source" class="flex" role="group" aria-label="部署方式">
+          <button type="button" value="local" aria-pressed="true">本机路径</button>
+          <button type="button" value="static" aria-pressed="false">静态网站 ZIP</button>
+          <button type="button" value="dynamic" aria-pressed="false">动态网站 ZIP</button>
+        </div>
+        <div id="package" hidden>
+          <div class="flex">
+            <button type="button" id="zip-choose"><svg class="icon"><use href="#i-upload"/></svg><span id="zip-caption">选择 ZIP</span></button>
+            <input type="file" id="zip-file" accept=".zip" hidden>
+            <bdi id="zip-name" class="grow truncate"></bdi>
+            <button type="button" id="zip-clear" class="icon-btn" aria-label="移除已选 ZIP" hidden><svg class="icon"><use href="#i-close"/></svg></button>
+          </div>
+          <p id="zip-help"></p>
+          <p id="zip-status" role="status" hidden></p>
+          <p id="zip-error" class="alert" role="alert" hidden></p>
+          <div id="zip-options" hidden>
+            <label class="check"><input type="checkbox" id="zip-full">全量更新，删除包中未包含的旧文件</label>
+            <label class="check" id="zip-overwrite-label"><input type="checkbox" id="zip-overwrite">强制覆盖 data 目录中的数据</label>
+            <p id="zip-policy"></p>
+          </div>
+        </div>
         <div class="grid">
           <label>服务名称<input id="name" required maxlength="100" autofocus placeholder="例如：客户门户"></label>
           <label>服务类型<select id="kind">
@@ -151,8 +177,8 @@
         <label class="check" id="strip-label"><input type="checkbox" id="strip">转发时移除路径前缀</label>
         <label class="check" id="slash-label"><input type="checkbox" id="slash">入口自动补尾斜杠（308 跳转，纯 API 可关闭）</label>
         <label class="check" id="rewrite-label"><input type="checkbox" id="rewrite">修正重定向（根路径及指向后端的本机地址）</label>
-        <label class="check" id="spa-label"><input type="checkbox" id="spa">启用单页应用回退（index.html）</label>
-        <label class="check" id="directory-browsing-label"><input type="checkbox" id="directory-browsing">允许目录浏览（没有 index.html 时列出文件和子目录）</label>
+        <label class="check" id="spa-label"><input type="checkbox" id="spa">启用单页应用回退（index.html 或 index.htm）</label>
+        <label class="check" id="directory-browsing-label"><input type="checkbox" id="directory-browsing">允许目录浏览（没有首页时列出文件和子目录）</label>
         <label class="check"><input type="checkbox" id="require-identity" aria-controls="identity-options">需要身份信息</label>
         <fieldset id="identity-options" aria-label="传递用户名" hidden disabled>
           <div class="grid">
@@ -173,7 +199,7 @@
         <label class="check"><input type="checkbox" id="autostart">随 Wnginx 自动启动</label>
       </section>
       <section class="modal-body" id="launch" hidden>
-        <label>工作目录<input class="mono" id="cwd" spellcheck="false" placeholder="默认使用入口文件所在目录，例如 D:\sites\portal"></label>
+        <label><span id="cwd-title">工作目录</span><input class="mono" id="cwd" spellcheck="false"></label>
         <label>启动参数（每行一个参数）<textarea id="args" rows="3" class="mono" spellcheck="false" placeholder="--port&#10;8888"></textarea></label>
         <p class="hint">参数追加在入口文件之后。包含空格的参数也只占一行，无需添加引号。</p>
         <label>环境变量（每行一个 KEY=value）<textarea id="env" rows="3" class="mono" spellcheck="false" placeholder="LOG_LEVEL=info&#10;NODE_ENV=production"></textarea></label>
@@ -241,6 +267,37 @@
         <button type="button" data-close>取消</button><button type="submit" class="primary" id="save">保存</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="site-files" aria-labelledby="files-title">
+    <div class="modal-title flex">
+      <h2 class="grow" id="files-title">网站文件</h2>
+      <button class="icon-btn" id="files-refresh" title="刷新目录" aria-label="刷新目录"><svg class="icon"><use href="#i-refresh"/></svg></button>
+      <button class="icon-btn" data-close aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="flex">
+        <button id="files-up">上一级</button>
+        <bdi class="mono" id="files-path"></bdi>
+      </div>
+      <p id="files-error" class="alert" role="alert" hidden></p>
+      <p id="files-status" role="status" hidden></p>
+      <ul id="files-list" aria-label="网站文件和目录" hidden></ul>
+      <p>可编辑不超过 2 MiB 的 UTF-8 文本文件。其他文件仅显示名称和大小。</p>
+    </div>
+  </dialog>
+  <dialog id="text-editor" aria-labelledby="text-title">
+    <div class="modal-title flex">
+      <h2 id="text-title"><bdi id="text-path"></bdi></h2>
+      <button class="icon-btn" id="text-close" aria-label="关闭"><svg class="icon"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <textarea id="text-source" class="mono" aria-label="文件内容" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" autofocus></textarea>
+      <p id="text-error" class="alert" role="alert" hidden></p>
+    </div>
+    <div class="modal-foot flex">
+      <p class="grow" id="text-status" role="status"></p>
+      <button id="text-back">返回目录</button><button class="primary" id="text-save">保存文件</button>
+    </div>
   </dialog>
   <dialog id="news-manager" aria-labelledby="news-heading">
     <div class="modal-title flex">

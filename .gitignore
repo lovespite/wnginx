@@ -24,6 +24,9 @@ settings.json
 services.json
 services.json.*.bak
 card-images/
+/static/
+/servers/
+/backups/
 news/
 notice.json
 notice-popup.json

@@ -10,6 +10,11 @@ internal sealed record ServiceConfig
     public string Id { get; init; } = "";
     public string Name { get; init; } = "";
     public string Kind { get; init; } = "static";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Packaged { get; init; }
+    // An incremental update can change the root index extension while retaining both files.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PreferHtm { get; init; }
     public string Entry { get; init; } = "";
     public string WorkingDirectory { get; init; } = "";
     public string[] Arguments { get; init; } = [];
@@ -163,14 +168,15 @@ internal sealed record Settings(string Address = "0.0.0.0", int Port = 8080, int
 }
 
 internal sealed record ServiceView(ServiceConfig Config, string State, int? Pid, int? ExitCode,
-    long Clicks, long Visits, long Heat);
+    long Clicks, long Visits, long Heat, string PackageRoot);
 internal sealed record PanelState(string Listen, bool AllowRemoteAdmin, bool LoginTask, ServiceView[] Services)
 {
     public IReadOnlyDictionary<string, string> Illustrations => Dashboard.Presets;
 }
 internal sealed record TaskChange([property: JsonRequired] bool Enabled);
 internal sealed record LogView(string[] Lines);
-internal sealed record ApiError(string Error, bool Saved);
+internal sealed record ApiError(string Error, bool Saved,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null);
 internal sealed class ApplyException(string message, Exception cause) : InvalidOperationException(message, cause);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true,
@@ -178,6 +184,10 @@ internal sealed class ApplyException(string message, Exception cause) : InvalidO
 [JsonSerializable(typeof(Settings))]
 [JsonSerializable(typeof(ServiceConfig[]))]
 [JsonSerializable(typeof(ServiceConfig))]
+[JsonSerializable(typeof(PackageSuggestion))]
+[JsonSerializable(typeof(PackageResult))]
+[JsonSerializable(typeof(PackageDirectory))]
+[JsonSerializable(typeof(PackageText))]
 [JsonSerializable(typeof(PanelState))]
 [JsonSerializable(typeof(AppCard[]))]
 [JsonSerializable(typeof(NewsLink[]))]

@@ -16,20 +16,22 @@ internal static partial class StaticSite
 
     // Only a missing index permits listing. An existing but protected index must
     // never expose its siblings, even when the directory itself is readable.
-    private static FileAttributes? IndexAttributes(string file, bool directoryBrowsing)
+    private static FileAttributes? FindIndex(string directory, bool directoryBrowsing, bool preferHtm, out string file)
     {
+        file = Path.Join(directory, preferHtm ? "index.htm" : "index.html");
+        try { return File.GetAttributes(file); }
+        catch (FileNotFoundException) { file = Path.Join(directory, preferHtm ? "index.html" : "index.htm"); }
         try { return File.GetAttributes(file); }
         catch (FileNotFoundException) when (directoryBrowsing) { return null; }
     }
 
-    public static bool IsAvailable(string root, bool directoryBrowsing)
+    public static bool IsAvailable(string root, bool directoryBrowsing, bool preferHtm)
     {
         try
         {
             root = Path.GetFullPath(root);
             if ((File.GetAttributes(root) & (Blocked | FileAttributes.Directory)) != FileAttributes.Directory) return false;
-            var file = Path.Join(root, "index.html");
-            if (IndexAttributes(file, directoryBrowsing) is not { } attributes)
+            if (FindIndex(root, directoryBrowsing, preferHtm, out var file) is not { } attributes)
             {
                 using var directory = OpenDirectory(root);
                 return directory != null;
@@ -45,7 +47,7 @@ internal static partial class StaticSite
     }
 
     public static async Task ServeAsync(HttpContext context, string root, PathString path, bool spa,
-        bool directoryBrowsing = false, string? contentTypeOverride = null)
+        bool directoryBrowsing = false, string? contentTypeOverride = null, bool preferHtm = false)
     {
         var request = context.Request;
         var response = context.Response;
@@ -92,8 +94,7 @@ internal static partial class StaticSite
                             permanent: true, preserveMethod: true);
                         return;
                     }
-                    var index = Path.Join(file, "index.html");
-                    if (IndexAttributes(index, directoryBrowsing) is not { } indexAttributes)
+                    if (FindIndex(file, directoryBrowsing, preferHtm && segments.Length == 0, out var index) is not { } indexAttributes)
                     {
                         await ServeDirectoryAsync(context, file, segments.Length > 0);
                         return;
@@ -106,8 +107,7 @@ internal static partial class StaticSite
             catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
                 if (!spa || !IsHtmlNavigation(request, value)) return;
-                file = Path.Join(root, "index.html");
-                attributes = File.GetAttributes(file);
+                attributes = FindIndex(root, false, preferHtm, out file)!.Value;
             }
 
             if ((attributes & (Blocked | FileAttributes.Directory)) != 0 ||
@@ -140,9 +140,11 @@ internal static partial class StaticSite
             item.Quality is null or > 0) == true;
     }
 
-    internal static bool IsUnsafeSegment(string name)
+    internal static bool IsUnsafeSegment(string name) => name.StartsWith('.') || IsInvalidFileName(name);
+
+    internal static bool IsInvalidFileName(string name)
     {
-        if (name[0] == '.' || name[^1] is '.' or ' ' || name.IndexOfAny(InvalidChars) >= 0 ||
+        if (name.Length is 0 or > 255 || name[^1] is '.' or ' ' || name.IndexOfAny(InvalidChars) >= 0 ||
             name.Contains("%2f", StringComparison.OrdinalIgnoreCase)) return true;
 
         // Win32 device names remain reserved even with an extension, e.g. CON.txt.

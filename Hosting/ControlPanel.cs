@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -108,21 +109,30 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         {
             if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
                 // One byte of HTML can take six bytes when JSON-escaped.
-                feature.MaxRequestBodySize = path is "/api/news/upload" or "/api/news/edit"
-                    ? 6 * News.MaxBytes + 4096 : 1536 * 1024;
+                feature.MaxRequestBodySize = path switch
+                {
+                    "/api/packages" or "/api/packages/inspect" => SiteArchive.MaxBytes + 2 * 1024 * 1024,
+                    "/api/news/upload" or "/api/news/edit" => 6 * News.MaxBytes + 4096,
+                    _ when path.StartsWith("/api/services/") && path.EndsWith("/text") =>
+                        6 * PackageFiles.MaxTextBytes + 16384,
+                    _ => 1536 * 1024
+                };
             await ApiAsync(context, path);
         }
         catch (Exception e) when (!response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
-            response.StatusCode = e switch
+            var cause = e is PackageException failed ? failed.InnerException! : e;
+            response.StatusCode = cause switch
             {
-                KeyNotFoundException => 404,
+                KeyNotFoundException or FileNotFoundException or DirectoryNotFoundException => 404,
                 BadHttpRequestException bad => bad.StatusCode,
-                JsonException or ArgumentException => 400,
+                JsonException or ArgumentException or InvalidDataException or EndOfStreamException => 400,
                 InvalidOperationException => 409,
                 _ => 500
             };
-            await response.WriteAsJsonAsync(new ApiError(e.Message, e is ApplyException), AppJson.Default.ApiError,
+            var source = e is PackageException package ? package.Origin :
+                path is "/api/packages" or "/api/packages/inspect" ? "ZIP 上传" : null;
+            await response.WriteAsJsonAsync(new ApiError(e.Message, e is ApplyException, source), AppJson.Default.ApiError,
                 null, context.RequestAborted);
         }
     }
@@ -158,15 +168,35 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             }
             else if (isAction && parts[4] == "logs")
                 await response.WriteAsJsonAsync(services.Logs(parts[3]), AppJson.Default.LogView, null, ct);
+            else if (isAction && parts[4] is "files" or "text")
+            {
+                var relative = request.Query["path"];
+                if (relative.Count > 1) throw new ArgumentException("请指定一个包内路径。");
+                if (parts[4] == "files")
+                    await response.WriteAsJsonAsync(services.ListFiles(parts[3], relative.ToString()), AppJson.Default.PackageDirectory, null, ct);
+                else await response.WriteAsJsonAsync(services.Text(parts[3], relative.ToString()), AppJson.Default.PackageText, null, ct);
+            }
             else response.StatusCode = 404;
             return;
         }
         if (!HttpMethods.IsPost(request.Method)) { response.StatusCode = 405; return; }
         // Basic credentials are ambient in browsers. Do not allow cross-origin forms or CORS preflights.
-        if (request.Headers["X-Wnginx"] != "1" || !request.HasJsonContentType() ||
+        var package = path is "/api/packages" or "/api/packages/inspect";
+        if (request.Headers["X-Wnginx"] != "1" || (!package && !request.HasJsonContentType()) ||
             (request.Headers.TryGetValue("Origin", out var origin) && origin != $"http://{request.Host}"))
         {
             response.StatusCode = 403;
+            return;
+        }
+        if (package)
+        {
+            await PackageAsync(context, path == "/api/packages/inspect");
+            return;
+        }
+        if (isAction && parts[4] == "text")
+        {
+            var edit = await ReadAsync(request, AppJson.Default.PackageText);
+            await response.WriteAsJsonAsync(services.Text(parts[3], edit.Path, edit), AppJson.Default.PackageText, null, ct);
             return;
         }
         if (path == "/api/services") services.Save(await ReadAsync(request, AppJson.Default.ServiceConfig));
@@ -185,6 +215,59 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         else { response.StatusCode = 404; return; }
         response.ContentType = "application/json";
         await response.WriteAsync("""{"ok":true}""", ct);
+    }
+
+    private async Task PackageAsync(HttpContext context, bool inspect)
+    {
+        var request = context.Request;
+        var ct = context.RequestAborted;
+        if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var type) ||
+            !string.Equals(type.MediaType, "multipart/form-data", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("请使用 multipart/form-data 上传 ZIP 文件。");
+        var form = await request.ReadFormAsync(new FormOptions { ValueCountLimit = 4, ValueLengthLimit = 1536 * 1024 }, ct);
+        if (form.Files.Count != 1 || form.Files.GetFile("file") is not { } file ||
+            !file.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("请选择一个 .zip 文件。");
+        if (file.Length > SiteArchive.MaxBytes) throw new BadHttpRequestException("ZIP 文件不能超过 50 MiB。", 413);
+
+        bool Flag(string key) => !form.TryGetValue(key, out var value) ? false :
+            value.Count == 1 && bool.TryParse(value[0], out bool flag) ? flag :
+            throw new ArgumentException($"参数 {key} 需要填写 true 或 false。");
+
+        ServiceConfig? config = null;
+        bool isStatic;
+        if (inspect)
+        {
+            isStatic = request.Query["kind"].ToString() switch
+            {
+                "static" => true,
+                "dynamic" => false,
+                _ => throw new ArgumentException("请选择静态网站或动态网站。")
+            };
+        }
+        else
+        {
+            try
+            {
+                if (form["config"].Count != 1) throw new ArgumentException("请提供一份服务配置。");
+                config = JsonSerializer.Deserialize(form["config"].ToString(), AppJson.Default.ServiceConfig)
+                    ?? throw new ArgumentException("服务配置不能为空。");
+                isStatic = config.Kind == "static";
+            }
+            catch (Exception e) { throw new PackageException("服务配置", e); }
+        }
+        using var stream = file.OpenReadStream();
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        var archive = new SiteArchive(zip, isStatic);
+        if (inspect)
+            await context.Response.WriteAsJsonAsync(services.Inspect(archive, isStatic), AppJson.Default.PackageSuggestion, null, ct);
+        else
+        {
+            PackageResult result;
+            try { result = services.Deploy(config!, archive, Flag("full"), Flag("overwriteData"), ct); }
+            catch (Exception e) when (e is not PackageException) { throw new PackageException("网站部署", e); }
+            await context.Response.WriteAsJsonAsync(result, AppJson.Default.PackageResult, null, ct);
+        }
     }
 
     private static async Task<T> ReadAsync<T>(HttpRequest request, JsonTypeInfo<T> type) =>

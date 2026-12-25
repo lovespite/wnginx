@@ -9,7 +9,7 @@ internal static partial class StaticSite
 {
     // Check the same long path as for static files (including 8.3 aliases).
     // Keep the directory open without delete sharing while enumerating it.
-    internal static SafeFileHandle? OpenDirectory(string path)
+    internal static SafeFileHandle? OpenDirectory(string path, bool includeHidden = false)
     {
         const uint listDirectory = 0x1, readAttributes = 0x80, backupSemantics = 0x02000000;
         path = Path.TrimEndingDirectorySeparator(path);
@@ -17,8 +17,9 @@ internal static partial class StaticSite
             0, FileMode.Open, backupSemantics, 0);
         try
         {
+            var blocked = includeHidden ? FileAttributes.ReparsePoint | FileAttributes.Device : Blocked;
             if (!handle.IsInvalid && MatchesOpenedPath(handle, path) &&
-                (File.GetAttributes(handle) & (Blocked | FileAttributes.Directory)) == FileAttributes.Directory)
+                (File.GetAttributes(handle) & (blocked | FileAttributes.Directory)) == FileAttributes.Directory)
                 return handle;
         }
         catch
