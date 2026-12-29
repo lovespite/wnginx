@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Wnginx 应用与服务开发手册，含子路径代理、静态 SPA、身份传递、认证边界、框架配置及可运行的前后端示例。">
-<title>应用与服务开发手册 · Wnginx 1.5.0</title>
+<title>应用与服务开发手册 · Wnginx 1.6.0</title>
 <style nonce="{{nonce}}">
 :root {
   --ink: #162f31;
@@ -195,7 +195,7 @@ dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var
         <circle cx="29" cy="11" r="2.1" fill="#a6f5c5"/>
       </svg>Wnginx
     </a>
-    <span class="version">v1.5.0</span>
+    <span class="version">v1.6.0</span>
     <div class="buttons">
       <button class="find" id="find" type="button" aria-label="搜索手册" aria-keyshortcuts="Control+k Meta+k" hidden>
         <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -247,7 +247,7 @@ dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var
 
   <section id="start">
     <h2><small>01</small>选择部署方式</h2>
-    <p>本手册按 Wnginx 1.5.0 的实现说明。网站入口默认监听 <code>0.0.0.0:8080</code>，本机浏览器用 <code>http://127.0.0.1:8080</code>。管理面板默认在 <code>http://127.0.0.1:9080/</code>，两者的认证相互独立。下文省略公开 URL 中相同的协议、主机和端口。</p>
+    <p>本手册按 Wnginx 1.6.0 的实现说明。网站入口默认监听 <code>0.0.0.0:8080</code>，本机浏览器用 <code>http://127.0.0.1:8080</code>。管理面板默认在 <code>http://127.0.0.1:9080/</code>，两者的认证相互独立。下文省略公开 URL 中相同的协议、主机和端口。</p>
     <div class="table">
       <table class="wide">
         <thead><tr><th>应用现状</th><th>面板选择</th><th>应用要做的事</th></tr></thead>
@@ -652,7 +652,7 @@ Base64  /reports/?q=a+b&amp;q=%23&amp;uid=YWxpY2U%3D</code></pre>
     </div>
     <p>建议使用专用连字符头名。校验保留名时忽略大小写，先将 <code>_</code> 视作 <code>-</code>。禁用 <code>Content-</code>、<code>Proxy-</code>、<code>Sec-</code>、<code>If-</code> 开头的名称，也禁用以下完整名称。另应避开框架可能重写、合并或丢弃的名称。</p>
     <figure>
-      <figcaption>1.5.0 · 保留的完整头名</figcaption>
+      <figcaption>1.6.0 · 保留的完整头名</figcaption>
       <pre><code>Host  Connection  Keep-Alive  Transfer-Encoding  TE  Trailer  Upgrade  Expect
 Authorization  Cookie  Set-Cookie  Origin  Referer  Forwarded  X-Real-IP
 Accept  Accept-Encoding  Accept-Language  User-Agent  Range  X-HTTP-Method-Override
@@ -1033,14 +1033,14 @@ curl.exe -i --path-as-is "$g/orders/a%2Fb"</code></pre>
       <li>在隔离环境演练停用子服务、端口未就绪、ZIP 增量与全量更新和数据恢复。日志只保留排障必要信息。网关访问日志记录原始路径，不含查询串，应用和外层代理仍可能自行记录账号或凭据。</li>
     </ol>
     <h3 id="sources">实现与回归用例</h3>
-    <p>本文的网关规则对应 Wnginx 1.5.0。框架章节给出接入建议，升级框架或更换部署方式时应按所用版本复核。从应用中心打开时，源码链接指向 GitHub 主分支。离线打开时，源码链接需要完整仓库目录，单独保存本页仍可阅读正文和示例。</p>
+    <p>本文的网关规则对应 Wnginx 1.6.0。框架章节给出接入建议，升级框架或更换部署方式时应按所用版本复核。从应用中心打开时，源码链接指向 GitHub 主分支。离线打开时，源码链接需要完整仓库目录，单独保存本页仍可阅读正文和示例。</p>
     <ul>
       <li>配置与路由见 <a href="../Configuration.cs">Configuration.cs</a>、<a href="../Services.cs">Services.cs</a>、<a href="../Hosting/Gateway.cs">Gateway.cs</a>，集成用例见 <a href="../tests/smoke.py">smoke.py</a> 和 <a href="../tests/dashboard_checks.py">dashboard_checks.py</a>。</li>
       <li>静态站点、进程与更新见 <a href="../tests/static_checks.py">static_checks.py</a>、<a href="../tests/process_checks.py">process_checks.py</a>、<a href="../tests/package_checks.py">package_checks.py</a>。</li>
       <li>身份流程见 <a href="../Dashboard/dashboard.js">应用中心登录与回跳</a>、<a href="../Hosting/LoginEncryption.cs">LoginEncryption.cs</a> 和 <a href="../tests/identity_checks.py">identity_checks.py</a>。仓库的身份集成用例使用临时身份记录，真实域控、网络策略和业务角色需要在目标环境另测。</li>
     </ul>
   </section>
-  <footer><span>Wnginx 1.5.0 · 应用与服务开发手册</span><a href="#top">返回页首 ↑</a></footer>
+  <footer><span>Wnginx 1.6.0 · 应用与服务开发手册</span><a href="#top">返回页首 ↑</a></footer>
 </main>
 </div>
 <dialog id="finder" aria-label="搜索手册">
