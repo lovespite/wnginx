@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" version="1.0">
+  <xs:annotation>
+    <xs:documentation xml:lang="zh-CN">Wnginx ZIP 部署清单 v1。将 wnginx.deploy.xml 放在包根目录。所有内容均为明文，请勿填写密码、令牌或其他凭据。</xs:documentation>
+  </xs:annotation>
+
+  <xs:simpleType name="name">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="prefix">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="256"/>
+      <xs:pattern value="/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="file">
+    <xs:annotation>
+      <xs:documentation>ZIP 根目录下的相对文件路径，使用 / 分隔，不能包含 . 或 .. 路径段。</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1024"/>
+      <xs:pattern value="[^/\\:]+(/[^/\\:]+)*"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="runtime">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="node"/>
+      <xs:enumeration value="bun"/>
+      <xs:enumeration value="python"/>
+      <xs:enumeration value="exe"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="illustration">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="summit"/>
+      <xs:enumeration value="orbit"/>
+      <xs:enumeration value="wave"/>
+      <xs:enumeration value="grid"/>
+      <xs:enumeration value="forest"/>
+      <xs:enumeration value="dunes"/>
+      <xs:enumeration value="aurora"/>
+      <xs:enumeration value="lighthouse"/>
+      <xs:enumeration value="balloons"/>
+      <xs:enumeration value="city"/>
+      <xs:enumeration value="sakura"/>
+      <xs:enumeration value="reef"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="process">
+    <xs:sequence>
+      <xs:element name="arguments" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>每个 arg 是一个独立参数，按顺序传入，无需添加命令行引号。</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="arg" type="xs:string" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="environment" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation>仅限非机密变量，名称不区分大小写。HOST、PORT 和 WNGINX_* 由网关注入。</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="variable" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:attribute name="name" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:string">
+                      <xs:pattern value="[a-zA-Z_][a-zA-Z0-9_]*"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+                <xs:attribute name="value" type="xs:string" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+        <xs:unique name="variableName">
+          <xs:selector xpath="variable"/>
+          <xs:field xpath="@name"/>
+        </xs:unique>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="kind" type="runtime" use="required"/>
+    <xs:attribute name="entry" type="file" use="required"/>
+    <xs:attribute name="workingDirectory" type="xs:string" default="">
+      <xs:annotation>
+        <xs:documentation>相对于包根目录的工作目录。留空使用包根目录。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="port">
+      <xs:annotation>
+        <xs:documentation>省略时自动选择可用端口，应用应读取 PORT 环境变量。</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:unsignedShort">
+          <xs:minInclusive value="1"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="route">
+    <xs:attribute name="mode" default="path">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="path"/>
+          <xs:enumeration value="redirect"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="stripPrefix" type="xs:boolean" default="true"/>
+    <xs:attribute name="redirectSlash" type="xs:boolean" default="true"/>
+    <xs:attribute name="rewriteLocation" type="xs:boolean" default="true"/>
+  </xs:complexType>
+
+  <xs:complexType name="identity">
+    <xs:attribute name="required" type="xs:boolean" default="true"/>
+    <xs:attribute name="transport" default="query">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="query"/>
+          <xs:enumeration value="header"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="param">
+      <xs:annotation>
+        <xs:documentation>默认使用查询参数 userName 或请求头 X-User-Name。</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:pattern value="[a-zA-Z0-9_.-]{1,64}"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="encoding" default="plain">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="plain"/>
+          <xs:enumeration value="base64"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="card">
+    <xs:sequence>
+      <xs:element name="description" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:maxLength value="240"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="tag" minOccurs="0" maxOccurs="24">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:minLength value="1"/>
+            <xs:maxLength value="32"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="title" type="name"/>
+    <xs:attribute name="icon">
+      <xs:annotation>
+        <xs:documentation>短文本或 Emoji。</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:maxLength value="16"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="illustration" type="illustration"/>
+    <xs:attribute name="iconFile" type="file">
+      <xs:annotation>
+        <xs:documentation>包内 PNG、JPEG 或 WebP 图标，最多 96 KiB。与 icon 二选一。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="illustrationFile" type="file">
+      <xs:annotation>
+        <xs:documentation>包内 PNG、JPEG 或 WebP 插图，最多 384 KiB。与 illustration 二选一。</xs:documentation>
+      </xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:element name="deploy">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:choice>
+          <xs:element name="static">
+            <xs:annotation>
+              <xs:documentation>静态网站。包根目录必须有 index.html 或 index.htm。</xs:documentation>
+            </xs:annotation>
+            <xs:complexType>
+              <xs:attribute name="spa" type="xs:boolean" default="false"/>
+              <xs:attribute name="directoryBrowsing" type="xs:boolean" default="false"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="process" type="process"/>
+        </xs:choice>
+        <xs:element name="route" type="route" minOccurs="0"/>
+        <xs:element name="identity" type="identity" minOccurs="0"/>
+        <xs:element name="card" type="card" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:string" fixed="1" use="required"/>
+      <xs:attribute name="name" type="name" use="required"/>
+      <xs:attribute name="prefix" type="prefix" use="required"/>
+      <xs:attribute name="autoStart" type="xs:boolean" default="true"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

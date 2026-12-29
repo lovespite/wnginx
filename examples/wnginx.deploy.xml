@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<deploy xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/lovespite/wnginx/master/schemas/v1/wnginx.deploy.xsd"
+        version="1" name="路径验证" prefix="/demo" autoStart="true">
+  <!-- 与 site.cjs 一起放在 ZIP 根目录。省略 port，应用从 PORT 读取自动分配的端口。 -->
+  <process kind="node" entry="site.cjs">
+    <arguments>
+      <arg>--demo</arg>
+    </arguments>
+    <environment>
+      <!-- 只填写非机密配置。 -->
+      <variable name="NODE_ENV" value="production"/>
+    </environment>
+  </process>
+  <route mode="path" stripPrefix="true" redirectSlash="true" rewriteLocation="true"/>
+  <card title="路径验证" icon="🧭" illustration="lighthouse">
+    <description>查看网关转发到 Node.js 的路径与前缀。</description>
+    <tag>示例</tag>
+    <tag>Node.js</tag>
+  </card>
+</deploy>

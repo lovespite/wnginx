@@ -11,6 +11,7 @@ http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({
       port, prefix, received: req.url,
+      ...(process.argv.includes("--demo") ? { demo: true, production: process.env.NODE_ENV === "production" } : {}),
       forwardedPrefix: req.headers["x-forwarded-prefix"] || ""
     }));
   } else if (path === "/" || path === "/account/details") {
