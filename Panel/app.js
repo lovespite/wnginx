@@ -416,22 +416,30 @@ function updateIdentityOptions(files, direct, prefix) {
     : "明文用户名按 UTF-8 传递。如果后端只支持 ASCII 请求头，请选择 Base64。";
 }
 
-let source, packageRoot, inspection, checkedFile, imageBusy;
+let source, packageRoot, inspection, checkedFile, imageBusy, manifest, restoreDraft;
 const sourceDrafts = new Map();
 const zipFile = $("zip-file");
 const zipMax = 50 * 1024 * 1024;
 
-function clearZip() {
+function resetInspection() {
   inspection?.abort();
-  inspection = checkedFile = null;
-  zipFile.value = "";
+  restoreDraft?.();
+  inspection = checkedFile = manifest = null;
+  $("zip-manifest").checked = false;
+  $("zip-manifest-label").hidden = true;
   $("zip-full").checked = $("zip-overwrite").checked = false;
   message("zip-status");
   message("zip-error");
 }
 
+function clearZip() {
+  resetInspection();
+  zipFile.value = "";
+}
+
 function setSource(mode) {
   if (source === mode) return;
+  if (manifest) clearZip();
   if (source) {
     const fields = ["kind", "entry", "port", "cwd", "args", "env"];
     sourceDrafts.set(source, Object.fromEntries(fields.map(id => [id, $(id).value])));
@@ -440,6 +448,12 @@ function setSource(mode) {
     };
     for (const [id, value] of Object.entries(draft)) $(id).value = value;
   }
+  showSource(mode);
+  if (mode !== "local" && zipFile.files.length) inspectZip();
+  else { clearZip(); updateEditor(); }
+}
+
+function showSource(mode) {
   source = mode;
   message("form-error");
   $("editor-title").textContent = editing.id ? "编辑服务" : mode !== "local" ? "上传 ZIP 创建网站"
@@ -451,23 +465,48 @@ function setSource(mode) {
   $("zip-help").textContent = "最大 50 MiB。" + (mode === "static"
     ? "根目录须包含 index.html 或 index.htm。"
     : "仅上传可信程序。默认数据目录为包根目录下的 data。") +
-    (editing.id ? "更新包可选。" : mode === "dynamic" ? "可调整识别出的配置。" : "");
+    (editing.id ? "更新包可选。" : "根目录有 wnginx.deploy.xml 时自动填写配置。");
   $("zip-overwrite-label").hidden = mode !== "dynamic";
-  if (mode !== "local" && zipFile.files.length) inspectZip();
-  else { clearZip(); updateEditor(); }
 }
 for (const item of $("source").children) item.onclick = () => setSource(item.value);
 $("zip-choose").onclick = () => zipFile.click();
 $("zip-clear").onclick = () => { clearZip(); updateEditor(); };
 
+// Snapshot the raw controls before applying a manifest. The draft may contain
+// incomplete paths, unfinished tags or invalid KEY=value lines, so do not parse it.
+function applyManifest() {
+  const previous = { source, editing, initialArgs, initialEnv, preferredTransport, identityNames,
+    selectedTags, iconImage, illustration };
+  const fields = [...$("config").querySelectorAll("input:not([type=file]), select, textarea")]
+    .filter(field => !field.closest("#package"))
+    .map(field => {
+      const key = field.type === "checkbox" ? "checked" : "value";
+      return [field, key, field[key]];
+    });
+  restoreDraft = () => {
+    restoreDraft = null;
+    ({ editing, initialArgs, initialEnv, preferredTransport, identityNames,
+      selectedTags, iconImage, illustration } = previous);
+    showSource(previous.source);
+    for (const [field, key, value] of fields) field[key] = value;
+    renderTags();
+    message("tag-error");
+    message("upload-status");
+  };
+  showSource(manifest.kind === "static" ? "static" : "dynamic");
+  fillEditor({ ...manifest, id: editing.id });
+}
+
+$("zip-manifest").onchange = event => {
+  if (event.target.checked) applyManifest();
+  else restoreDraft();
+  updateEditor();
+};
+
 zipFile.onchange = inspectZip;
 async function inspectZip() {
   const file = zipFile.files[0];
-  inspection?.abort();
-  inspection = checkedFile = null;
-  message("zip-error");
-  message("zip-status");
-  $("zip-full").checked = $("zip-overwrite").checked = false;
+  resetInspection();
   if (!file) return updateEditor();
   const job = inspection = new AbortController();
   message("zip-status", "正在上传并校验 ZIP…");
@@ -479,8 +518,18 @@ async function inspectZip() {
     body.append("file", file);
     const info = await api("packages/inspect?kind=" + source, body, job.signal);
     if (job !== inspection) return;
-    // Incremental packages can omit the entry point. Keep the current launch settings on updates.
-    if (!editing.id) {
+    let hint = editing.id ? "校验通过。沿用当前配置，可手动调整。" : info.hint || "校验通过。";
+    if (info.manifest) {
+      if (editing.id && (info.manifest.kind === "static") !== (source === "static"))
+        throw new Error("wnginx.deploy.xml 的网站类型与当前网站不一致，不能在静态和动态网站之间切换。");
+      manifest = info.manifest;
+      if (editing.id) {
+        if (info.autoPort) manifest.port = editing.port;
+        $("zip-manifest-label").hidden = false;
+        hint = "已识别 wnginx.deploy.xml。默认沿用当前配置，勾选后将替换全部设置，包括访问权限和环境变量。" +
+          (info.autoPort ? "清单未指定端口，将沿用原端口。" : "");
+      } else applyManifest();
+    } else if (!editing.id) {
       const name = file.name.slice(0, -4);
       if (!$("name").value) $("name").value = name.slice(0, 100);
       if (!$("prefix").value && /^[a-zA-Z0-9_-]{1,255}$/.test(name) && name !== "_wnginx") $("prefix").value = "/" + name;
@@ -494,7 +543,7 @@ async function inspectZip() {
       }
     }
     checkedFile = file;
-    message("zip-status", editing.id ? "校验通过。沿用当前配置，可手动调整。" : info.hint || "校验通过。");
+    message("zip-status", hint);
   } catch (error) {
     if (job !== inspection) return;
     message("zip-status");
@@ -528,16 +577,24 @@ function updatePackage() {
 }
 
 function openEditor(config = {}, kind = "node", mode = "local") {
-  editing = config;
   packageRoot = state.services.find(item => item.config.id === config.id)?.packageRoot || "";
   if (packageRoot) mode = config.kind === "static" ? "static" : "dynamic";
   const relative = path => packageRoot && path ? path.slice(packageRoot.length + 1).replaceAll("\\", "/") : path || "";
-  $("kind").value = config.kind || kind;
+  fillEditor({ ...config, kind: config.kind || kind,
+    entry: relative(config.entry), workingDirectory: relative(config.workingDirectory) });
+  setSource(mode);
+  $("editor").showModal();
+  $("editor").scrollTop = 0;
+}
+
+function fillEditor(config) {
+  editing = config;
+  $("kind").value = config.kind;
   $("name").value = config.name || "";
-  $("entry").value = relative(config.entry);
+  $("entry").value = config.entry;
   $("port").value = config.port || "";
   $("prefix").value = config.prefix || "";
-  $("cwd").value = relative(config.workingDirectory);
+  $("cwd").value = config.workingDirectory;
   $("args").value = (config.arguments || []).join("\n");
   $("env").value = Object.entries(config.environment || {}).map(([k, v]) => k + "=" + v).join("\n");
   initialArgs = $("args").value;
@@ -568,9 +625,6 @@ function openEditor(config = {}, kind = "node", mode = "local") {
   showSection("routing");
   message("form-error");
   message("upload-status");
-  setSource(mode);
-  $("editor").showModal();
-  $("editor").scrollTop = 0;
 }
 function updateEditor() {
   const kind = $("kind").value;

@@ -8,15 +8,32 @@ internal sealed record PackageResult(bool Ok, string Id, int Created, int Update
 
 internal sealed partial class Services
 {
-    public PackageSuggestion Inspect(SiteArchive archive, bool isStatic)
+    public int AvailablePort()
     {
-        if (isStatic) return new("static", "", "", [], [], 0, "已确认 ZIP 根目录包含首页。");
         var used = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(ep => ep.Port).ToHashSet();
         used.Add(_settings.AdminPort);
         used.Add(_settings.Port);
         used.UnionWith(Routes.Select(m => m.Config.Port));
-        var port = Enumerable.Range(8000, 65536 - 8000).FirstOrDefault(p => !used.Contains(p));
-        return PackageDetection.Detect(archive.Files, port);
+        return Enumerable.Range(8000, 65536 - 8000).FirstOrDefault(p => !used.Contains(p));
+    }
+
+    public PackageSuggestion Inspect(SiteArchive archive, string kind, DeployManifest? manifest)
+    {
+        var isStatic = manifest != null ? !manifest.Config.Managed : kind switch
+        {
+            "static" => true,
+            "dynamic" => false,
+            _ => throw new ArgumentException("请选择静态网站或动态网站。")
+        };
+        archive.ValidateType(isStatic);
+        if (manifest != null)
+        {
+            var c = manifest.Config;
+            return new(c.Kind, c.Entry, c.WorkingDirectory, c.Arguments, c.Environment, c.Port,
+                "已读取 wnginx.deploy.xml，请核对配置后再部署。", c, manifest.AutoPort);
+        }
+        if (isStatic) return new("static", "", "", [], [], 0, "已确认 ZIP 根目录包含首页。");
+        return PackageDetection.Detect(archive.Files, AvailablePort());
     }
 
     private string PackageRoot(ServiceConfig config)
@@ -53,6 +70,7 @@ internal sealed partial class Services
     public PackageResult Deploy(ServiceConfig config, SiteArchive archive, bool full, bool overwriteData, CancellationToken ct)
     {
         if (config.Kind != "static" && !config.Managed) throw new ArgumentException("请选择静态网站或受管进程。");
+        archive.ValidateType(config.Kind == "static");
         var create = config.Id == "";
         if (!create && !Guid.TryParseExact(config.Id, "N", out _)) throw new ArgumentException("无效的服务 ID。");
         config = config with { Packaged = true, Id = create ? Guid.NewGuid().ToString("N") : config.Id };
@@ -116,6 +134,10 @@ internal sealed partial class Services
                         if (!full || keep) PackageFiles.CreateDirectory(target);
                         Visit(item.FullName, path + "/");
                     }
+                    // Older versions extracted the manifest as an ordinary file.
+                    // Keep that copy in the backup, outside the new site's root.
+                    else if (archive.ManifestEntry != null && path.Equals(DeployManifest.FileName, StringComparison.OrdinalIgnoreCase))
+                        continue;
                     else if (!keep && archive.Files.ContainsKey(path)) updated++;
                     else if (full && !keep) removed++;
                     else File.Copy(item.FullName, target);

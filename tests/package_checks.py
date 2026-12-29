@@ -1,13 +1,17 @@
 """ZIP deployment, managed files and rollback on a disposable Windows gateway."""
+import base64
+import hashlib
 import io
 import json
 from pathlib import Path
+import shutil
 import stat
 import tempfile
 import time
 from urllib.parse import quote
 import zipfile
 
+from dashboard_checks import PNG, PNG_URL
 from process_checks import PYTHON_SITE
 
 
@@ -20,13 +24,13 @@ def archive(files, compression=zipfile.ZIP_DEFLATED):
 
 
 def check_packages(data: Path, admin, request, call, panel, auth):
-    def upload(files, config=None, *, kind="static", expected=200, headers=None, **flags):
+    def upload(files, config=None, *, kind="static", deploy=False, expected=200, headers=None, **flags):
         path = "/api/packages"
         fields = {key: str(value).lower() for key, value in flags.items()}
-        if config is None:
-            path += "/inspect?kind=" + kind
-        else:
+        if config is not None:
             fields["config"] = json.dumps(config)
+        elif not deploy:
+            path += "/inspect?kind=" + kind
         boundary = "WnginxPackageChecks"
         parts = [
             f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
@@ -46,7 +50,7 @@ def check_packages(data: Path, admin, request, call, panel, auth):
         response = json.loads(result)
         if expected != 200:
             assert response["error"] and response["source"] and response["saved"] is False, response
-        elif config is not None:
+        elif config is not None or deploy:
             assert response["ok"] and response["id"], response
         return response
 
@@ -87,6 +91,8 @@ def check_packages(data: Path, admin, request, call, panel, auth):
         upload(payload, expected=expected)
         del payload
     print("PASS ZIP validation, admin request guards and 50 MiB boundary")
+
+    check_deploy_manifests(upload, admin, request, counts, state)
 
     deployed = upload(home, static)
     counts(deployed, created=3)
@@ -241,10 +247,123 @@ def check_packages(data: Path, admin, request, call, panel, auth):
     print("PASS runtime detection, text edits, dynamic data preservation, forced overwrite and launch rollback")
 
 
+def check_deploy_manifests(upload, admin, request, counts, state):
+    manifest = "wnginx.deploy.xml"
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    demo = {name: (examples / name).read_bytes() for name in (manifest, "site.cjs")}
+    sample = upload(demo)
+    assert sample["manifest"]["kind"] == "node" and sample["entry"] == "site.cjs"
+    if shutil.which("node.exe"):
+        demo_id = upload(demo, deploy=True)["id"]
+        try:
+            reply = json.loads(request("GET", "/demo/api/user")[2])
+            assert reply["prefix"] == "/demo" and reply["demo"] and reply["production"]
+        finally:
+            admin("POST", f"/api/services/{demo_id}/delete", {})
+
+    png = base64.b64decode(PNG)
+    image = "assets/card.png"
+    card_files = f'iconFile="{image}" illustrationFile="{image}"'
+    web_xml = ('<deploy version="1" name="Portal" prefix="/xml-web">'
+               f'<static spa="true" directoryBrowsing="true"/><card {card_files}/></deploy>')
+    web = {manifest.upper(): web_xml, "index.html": "portal", image: png}
+    preview = upload(web, kind="dynamic")["manifest"]
+    assert preview["kind"] == "static" and preview["cardIcon"] == preview["cardIllustration"] == PNG_URL
+    for attrs, data in (
+        ('icon="Hi" ' + card_files, png), ('illustration="orbit" ' + card_files, png),
+        ('iconFile="missing.png"', png), ('illustrationFile="../card.png"', png),
+        (card_files, b"not a PNG image"),
+        (f'iconFile="{image}"', png.ljust(96 * 1024 + 1, b"\0")),
+        (f'illustrationFile="{image}"', png.ljust(384 * 1024 + 1, b"\0")),
+    ):
+        upload({**web, manifest.upper(): web_xml.replace(card_files, attrs), image: data}, expected=400)
+    assert not upload({"index.html": "", "nested/" + manifest: "not XML"}).get("manifest")
+    upload({"index.html": ""}, deploy=True, expected=400)
+    deployed = upload(web, deploy=True)
+    service_id = deployed["id"]
+    try:
+        counts(deployed, created=2)
+        config = state(service_id)["config"]
+        assert config["name"] == "Portal" and config["spa"] and config["directoryBrowsing"]
+        url = "/_wnginx/image/" + hashlib.sha256(png).hexdigest() + ".png"
+        assert config["cardIcon"] == config["cardIllustration"] == url
+        for path in (url, "/xml-web/" + image):
+            status, headers, content = request("GET", path)
+            assert status == 200 and headers.get_content_type() == "image/png" and content == png
+        assert request("GET", "/xml-web/missing", {"Accept": "text/html"})[2] == b"portal"
+        assert request("GET", "/xml-web/" + manifest)[0] == 404
+        legacy = Path(config["entry"]) / manifest
+        assert not legacy.exists()
+        legacy.write_text("legacy copy", encoding="utf-8")
+        update = dict(config, entry="", name="Local name", spa=False)
+        counts(upload(web, update), updated=2)
+        assert not legacy.exists()
+        current = state(service_id)["config"]
+        assert current["name"] == "Local name" and not current["spa"]
+        # A direct update must still validate metadata before touching the live tree.
+        upload({manifest: "<bad/>", "index.html": "bad"}, update, expected=400)
+        assert request("GET", "/xml-web/")[2] == b"portal"
+    finally:
+        admin("POST", f"/api/services/{service_id}/delete", {})
+
+    xml = """<deploy version="1" name="示例" prefix="/xml-app" autoStart="false"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://example.invalid/deploy.xsd">
+      <process kind="python" entry="src/worker.py" workingDirectory="src">
+        <arguments><arg>--message</arg><arg>hello &amp; 世界</arg><arg/></arguments>
+        <environment><variable name="SITE_TAG" value="a=b"/></environment>
+      </process>
+      <route mode="path" stripPrefix="false" redirectSlash="false" rewriteLocation="false"/>
+      <identity required="true" transport="header" param="X-User" encoding="base64"/>
+      <card title="工作台" icon="Hi" illustration="orbit">
+        <description>A &amp; B</description><tag>测试</tag><tag>Demo</tag>
+      </card>
+    </deploy>"""
+    worker = {manifest: xml, "src/worker.py": PYTHON_SITE, "server.js": "not the entry"}
+    info = upload(worker)
+    defaults = info["manifest"]
+    assert info["autoPort"] and defaults["port"] == info["port"] > 0
+    fixed = upload({**worker, manifest: xml.replace("<process ", f'<process port="{info["port"]}" ')})
+    assert not fixed["autoPort"] and fixed["port"] == info["port"]
+    assert (info["kind"], info["entry"], info["workingDirectory"]) == ("python", "src/worker.py", "src")
+    assert not any(defaults[k] for k in ("autoStart", "stripPrefix", "redirectSlash", "rewriteLocation"))
+    assert defaults["requireIdentity"] and defaults["identityTransport"] == "header"
+    assert defaults["identityParam"] == "X-User" and defaults["identityEncoding"] == "base64"
+    assert defaults["arguments"] == ["--message", "hello & 世界", ""] and defaults["environment"] == {"SITE_TAG": "a=b"}
+    deployed = upload(worker, {"name": "Override", "autoStart": True, "requireIdentity": False})
+    service_id = deployed["id"]
+    try:
+        counts(deployed, created=2)
+        row = state(service_id)
+        assert row["config"]["name"] == "Override"
+        reply = json.loads(request("GET", "/xml-app/test")[2])
+        assert reply["path"] == "/xml-app/test" and reply["tag"] == "a=b" and reply["args"] == defaults["arguments"]
+        assert Path(reply["cwd"]) == Path(row["packageRoot"]) / "src"
+        cards = json.loads(request("GET", "/_wnginx/apps.json")[2])
+        card = next(c for c in cards if c["href"] == "/xml-app")
+        assert card["title"] == "工作台" and card["description"] == "A & B" and card["tags"] == ["测试", "Demo"]
+        assert card["icon"] == "Hi" and card["illustration"].endswith("/orbit.svg")
+        assert "environment" not in card and "arguments" not in card
+    finally:
+        admin("POST", f"/api/services/{service_id}/delete", {})
+    print("PASS root deployment manifests, automatic setup, explicit overrides, card and launch options")
+
+    for invalid in (
+        "<deploy>", "<!DOCTYPE deploy>" + xml, xml.replace('version="1"', 'version="2"'),
+        xml.replace("<card ", '<card unknown="x" '), xml.replace("src/worker.py", "../outside.py"),
+        xml.replace("src/worker.py", "missing.py"), xml.replace('workingDirectory="src"', 'workingDirectory=".."'),
+        xml.replace("</environment>", '<variable name="site_tag" value="other"/></environment>'),
+        xml + " " * (256 * 1024),
+        *(xml.replace("SITE_TAG", key) for key in ("host", "PORT", "WNGINX_DATA_DIR", "API_KEY", "PASSWORD", "TOKEN")),
+    ):
+        assert upload({**worker, manifest: invalid}, kind="dynamic", expected=400)["source"] == manifest
+    corrupt = archive({manifest: web_xml, "index.html": "", image: png}, zipfile.ZIP_STORED).replace(b"Portal", b"Portax")
+    assert upload(corrupt, deploy=True, expected=400)["source"] == manifest
+    print("PASS deployment XML schema, path, environment, DTD, size and CRC checks")
+
+
 if __name__ == "__main__":
     # Also runnable against a framework-dependent development build, without staging an AOT install.
-    import base64
-    import hashlib
     import os
     import socket
     import subprocess

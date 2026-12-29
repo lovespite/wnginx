@@ -261,7 +261,7 @@ dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var
     </div>
     <p>动态服务再按启动方式选择类型。已运行的本机 HTTP 服务选“接入已有端口”（<code>proxy</code>）。交给 Wnginx 启停的程序选 Node.js、Bun、Python 或本机程序（<code>node</code>、<code>bun</code>、<code>python</code>、<code>exe</code>）。两者的路径代理规则相同。静态目录使用 <code>static</code>，没有上游端口。</p>
     <div class="warning"><strong>先划定访问范围。</strong> 新安装的网关默认对全部 IPv4 网卡监听。把仅监听回环地址的应用挂上去，也会通过网关对外提供服务。Wnginx 使用 HTTP/1，没有内置 TLS、负载均衡或程序沙箱。仅在可信环境接入可信代码，跨设备使用时配置可信 HTTPS 入口和防火墙。</div>
-    <p class="jump"><a href="#settings">查开关默认值</a><a href="#spa-table">查 SPA 判定表</a><a href="#login-check">查 302 / 401</a><a href="#frameworks">查框架配置</a><a href="#troubleshooting">按症状排查</a></p>
+    <p class="jump"><a href="#settings">查开关默认值</a><a href="#spa-table">查 SPA 判定表</a><a href="#login-check">查 302 / 401</a><a href="#frameworks">查框架配置</a><a href="#deploy-manifest">写 ZIP 部署清单</a><a href="#troubleshooting">按症状排查</a></p>
   </section>
 
   <section id="demo">
@@ -908,10 +908,66 @@ log.Fatal(http.ListenAndServe("127.0.0.1:"+port, requireUser(mux)))</code></pre>
     </div>
     <p>创建子进程时先移除继承的 <code>WNGINX_*</code> 变量，再注入上述默认值，最后应用面板中的 <code>KEY=value</code>。自定义值能覆盖默认值，应用必须真正读取相应变量或设置等效启动参数。接入已有端口不会注入任何变量，也不会启动该进程。环境变量会明文保存到服务配置和可能的备份中。</p>
     <p>修改运行中受管程序的入口、类型、工作目录、参数、环境、端口、路由模式或路径模式下的前缀会触发重新启动。单改移除前缀、补斜杠、修正 Location 或身份配置通常只更新路由。停止通过 Windows Job Object 结束进程树，没有框架专用的优雅退出流程。以前台进程运行，及时持久化数据，避免仅在退出钩子中保存。</p>
+    <h3 id="deploy-manifest">用 wnginx.deploy.xml 自动填写部署配置</h3>
+    <p>把 <code>wnginx.deploy.xml</code> 放在 ZIP 根目录。新建网站时，面板根据清单选择静态或动态网站，填入服务、路由、启动和卡片配置。核对表单后再提交。没有清单时，动态网站仍按 <code>package.json</code> 和常见入口文件推测配置。</p>
+    <p>先用仓库里的 <a href="../examples/wnginx.deploy.xml">示例清单</a> 和 <a href="../examples/site.cjs">Node.js 入口</a> 试一次。在仓库根目录执行下面两行，生成的 ZIP 内应直接看到这两个文件。确认 Node.js 在 PATH 中，上传并启动后，打开 <code>/demo/api/user</code>。响应中的 <code>prefix</code> 应为 <code>/demo</code>，<code>demo</code> 和 <code>production</code> 均应为 <code>true</code>，分别验证启动参数和环境变量已生效。</p>
+    <figure>
+      <figcaption>PowerShell · 从仓库根目录打包</figcaption>
+      <pre><code>$files = ".\examples\site.cjs", ".\examples\wnginx.deploy.xml"
+Compress-Archive -LiteralPath $files -DestinationPath .\demo.zip</code></pre>
+    </figure>
+    <figure>
+      <figcaption>wnginx.deploy.xml · Node.js 网站，自动选择端口</figcaption>
+      <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
+&lt;deploy version="1" name="路径验证" prefix="/demo" autoStart="true"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/lovespite/wnginx/master/schemas/v1/wnginx.deploy.xsd"&gt;
+  &lt;process kind="node" entry="site.cjs"&gt;
+    &lt;arguments&gt;
+      &lt;arg&gt;--demo&lt;/arg&gt;
+    &lt;/arguments&gt;
+    &lt;environment&gt;
+      &lt;variable name="NODE_ENV" value="production"/&gt;
+    &lt;/environment&gt;
+  &lt;/process&gt;
+  &lt;route mode="path" stripPrefix="true" redirectSlash="true" rewriteLocation="true"/&gt;
+  &lt;card title="路径验证" icon="🧭" illustration="lighthouse"&gt;
+    &lt;description&gt;查看网关转发到 Node.js 的路径与前缀。&lt;/description&gt;
+    &lt;tag&gt;示例&lt;/tag&gt;
+    &lt;tag&gt;Node.js&lt;/tag&gt;
+  &lt;/card&gt;
+&lt;/deploy&gt;</code></pre>
+    </figure>
+    <p>静态网站把 <code>process</code> 换成 <code>static</code>，同时在 ZIP 根目录放入首页。下面的清单为 <code>/orders</code> 启用 SPA 回退。</p>
+    <figure>
+      <figcaption>wnginx.deploy.xml · 静态 SPA</figcaption>
+      <pre><code>&lt;deploy version="1" name="订单" prefix="/orders"&gt;
+  &lt;static spa="true" directoryBrowsing="false"/&gt;
+&lt;/deploy&gt;</code></pre>
+    </figure>
+    <p>根元素 <code>deploy</code> 必填 <code>version="1"</code>、服务名称 <code>name</code> 和公开前缀 <code>prefix</code>。<code>autoStart</code> 默认开启。子元素按下表顺序填写，第一行二选一，其余各行均可省略。</p>
+    <div class="table">
+      <table class="wide">
+        <thead><tr><th>子元素</th><th>配置方法</th></tr></thead>
+        <tbody>
+          <tr><td><code>process</code> 或 <code>static</code></td><td>动态网站必填 <code>kind</code>（<code>node</code>、<code>bun</code>、<code>python</code>、<code>exe</code>）和入口文件 <code>entry</code>。入口和工作目录 <code>workingDirectory</code> 都相对于包根，用 <code>/</code> 分隔。默认工作目录为包根。省略 <code>port</code> 时，新建选择空闲端口。静态网站的 <code>spa</code> 和 <code>directoryBrowsing</code> 默认关闭。</td></tr>
+          <tr><td><code>route</code></td><td>动态网站可选路径代理 <code>mode="path"</code>（默认）或<a href="#direct">端口直达</a> <code>mode="redirect"</code>。路径代理默认移除前缀、补入口斜杠并修正 Location，开关见上例。</td></tr>
+          <tr><td><code>identity</code></td><td>省略时允许访客访问。写入此元素时 <code>required</code> 默认开启。路径代理可用 <code>&lt;identity transport="header" param="X-User-Name" encoding="base64"/&gt;</code>。静态网站和端口直达只支持 <code>query</code>。请先配置<a href="#auth">登录</a>，再选择<a href="#identity">传递方式和编码</a>。</td></tr>
+          <tr><td><code>card</code></td><td><code>title</code> 默认使用服务名称。<code>icon</code> 可填短文字或 Emoji，<code>illustration</code> 填内置插图名，如 <code>orbit</code>。先写可选的描述 <code>description</code>，再逐个写 <code>tag</code>，最多 24 个，每个最多 32 个字符。卡片对访客公开。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>使用自定义卡片图片时，可写 <code>&lt;card iconFile="assets/icon.png" illustrationFile="assets/cover.webp"/&gt;</code>。两个路径都相对于包根。图标和插图分别与 <code>icon</code>、<code>illustration</code> 互斥。支持 PNG、JPEG 和 WebP，图标上限 96 KiB，插图上限 384 KiB。图片文件仍按普通网站文件部署。</p>
+    <p><code>process</code> 内可依次写 <code>arguments</code> 和 <code>environment</code>。每个 <code>arg</code> 表示一个独立参数，按书写顺序传入，包含空格也无需加引号。每个 <code>variable</code> 必填 <code>name</code> 和 <code>value</code>。名称只能使用英文字母、数字和下划线，不能以数字开头，也不能重复（不区分大小写）。清单不得设置 <code>HOST</code>、<code>PORT</code> 或以 <code>WNGINX_</code> 开头的变量。</p>
+    <div class="warning"><strong>只写非机密配置。</strong> 清单可被任何拿到 ZIP 的人读取，环境变量也会明文保存到服务配置和备份。Wnginx 会拒绝 <code>API_KEY</code>、<code>PASSWORD</code>、<code>TOKEN</code> 等常见凭据名，但无法识别所有敏感值。不要把密码、令牌或密钥放入参数、环境变量或其他包内文件。</div>
+    <p>编辑器可用 <code>xsi:noNamespaceSchemaLocation</code> 引用 <a href="https://raw.githubusercontent.com/lovespite/wnginx/master/schemas/v1/wnginx.deploy.xsd">GitHub 上的 v1 XSD</a>，也可使用<a href="../schemas/v1/wnginx.deploy.xsd">仓库副本</a>。Wnginx 预检和部署都在本地校验，不下载外部 Schema，禁用 DTD 和外部实体。清单最多 256 KiB，校验失败会中止操作。只有根目录的文件名匹配时才解析（不区分大小写）。清单不解压到网站目录，不计入部署结果的文件数。子目录中的同名文件按普通文件处理，静态网站可能公开它。</p>
+    <h3 id="deploy-update">面板更新与管理接口</h3>
+    <p>更新 ZIP 默认保留原配置。勾选“使用包内清单替换表单配置”会替换整份表单，包括启动参数和环境变量。清单省略 <code>port</code> 时沿用当前端口。提交前核对前缀、登录要求和本机特有的设置。静态与动态网站不能互相切换。</p>
+    <p>调用管理接口时，使用管理员 Basic Auth 和请求头 <code>X-Wnginx: 1</code>，以 <code>multipart/form-data</code> 向 <code>POST /api/packages</code> 提交 ZIP 文件字段 <code>file</code>。新建时，有清单即可省略 <code>config</code>，传入的 <code>config</code> JSON 字段优先于清单。更新时提交包含原服务 <code>id</code> 的完整配置，入口和工作目录仍填包内相对路径。</p>
     <h3 id="package">打包、更新与回退</h3>
     <ul>
       <li><strong>静态 ZIP</strong> 应压缩构建输出目录里面的文件，每次上传都要在包根包含 <code>index.html</code> 或 <code>index.htm</code>。如果同时有两者则优先前者。解压到数据目录的 <code>static\服务ID\</code>。</li>
-      <li><strong>动态 ZIP</strong> 的入口和工作目录按包内相对路径填写，工作目录留空为包根。预检只推测启动配置，不运行安装脚本或安装依赖。准备好 Windows 兼容的运行时与依赖。ZIP 部署需要启动时，程序须在 8 秒内监听约定端口，监听成功仍需验证业务健康。</li>
+      <li><strong>动态 ZIP</strong> 的入口和工作目录按包内相对路径填写，工作目录留空为包根。预检读取清单或推测启动配置，不运行安装脚本或安装依赖。准备好 Windows 兼容的运行时与依赖。ZIP 部署需要启动时，程序须在 8 秒内监听约定端口，监听成功仍需验证业务健康。</li>
       <li><strong>包限制</strong> 为压缩包不超过 50 MiB、最多 20,000 个条目、解压后总计不超过 512 MiB。越界、冲突、加密、链接或特殊文件等会被拒绝。只上传可信程序，它们使用运行 Wnginx 的 Windows 用户权限。</li>
       <li><strong>更新</strong> 默认为增量覆盖，同名替换，旧文件保留。全量只采用新包文件，适合清理过期的前端资源。动态网站更新默认保留旧 <code>data/</code> 并忽略包内整个同名目录，包含新文件。“强制覆盖”配合增量会合并替换，配合全量会丢弃未在包中的旧数据。先做备份。</li>
       <li><strong>切换</strong> 会短暂停服。旧目录和服务配置备份在 <code>backups\服务ID\备份ID\</code>。失败时系统尝试恢复，检查日志与实际进程状态后再重试。删除服务保留网站文件和备份。默认数据目录为 <code>%LOCALAPPDATA%\Wnginx</code>，可用 <code>--data</code> 指定。</li>

@@ -17,8 +17,10 @@ internal sealed class SiteArchive
     private readonly Dictionary<string, ZipArchiveEntry> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _directories = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyDictionary<string, ZipArchiveEntry> Files => _files;
+    public ZipArchiveEntry? ManifestEntry { get; }
+    public bool HasDirectory(string path) => _directories.Contains(path);
 
-    public SiteArchive(ZipArchive archive, bool isStatic)
+    public SiteArchive(ZipArchive archive)
     {
         if (archive.Entries.Count is 0 or > 20000)
             throw new InvalidDataException("ZIP 不能为空，且最多包含 20000 个条目。");
@@ -51,17 +53,24 @@ internal sealed class SiteArchive
                 else
                 {
                     if (_directories.Contains(path)) throw new InvalidDataException("文件和目录路径冲突。");
-                    if (!isStatic && path.Equals("data", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("动态网站的 data 必须是目录。");
                     _files.Add(path, entry);
                 }
                 if (_directories.Count > 50000) throw new InvalidDataException("ZIP 目录过多。");
             }
             catch (Exception e) { throw new PackageException(entry.FullName.Length == 0 ? "ZIP" : entry.FullName, e); }
         }
+        // Keep metadata in the namespace, size and duplicate checks above, but
+        // never extract it into a site or include it in deployment counts.
+        if (_files.Remove(DeployManifest.FileName, out var manifest)) ManifestEntry = manifest;
+    }
+
+    public void ValidateType(bool isStatic)
+    {
+        if (_files.Count == 0) throw new InvalidDataException("ZIP 中没有文件。");
         if (isStatic && !_files.ContainsKey("index.html") && !_files.ContainsKey("index.htm"))
             throw new PackageException("ZIP 根目录", new InvalidDataException("静态网站的 ZIP 根目录必须包含 index.html 或 index.htm。"));
-        if (_files.Count == 0) throw new InvalidDataException("ZIP 中没有文件。");
+        if (!isStatic && _files.ContainsKey("data"))
+            throw new PackageException("data", new InvalidDataException("动态网站的 data 必须是目录。"));
     }
 
     public static bool IsData(string path) => path.Equals("data", StringComparison.OrdinalIgnoreCase) ||

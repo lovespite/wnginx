@@ -8,6 +8,8 @@ namespace Wnginx;
 internal sealed class CardImages(string directory)
 {
     public const string Prefix = "/_wnginx/image/";
+    public const int MaxIconKiB = 96;
+    public const int MaxIllustrationKiB = 384;
     private const string Folder = "card-images";
     private readonly string _root = Path.Join(directory, Folder);
 
@@ -24,8 +26,8 @@ internal sealed class CardImages(string directory)
             !config.CardIllustration.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return config;
         return config with
         {
-            CardIcon = Decode(config.CardIcon, 96, uploads),
-            CardIllustration = Decode(config.CardIllustration, 384, uploads)
+            CardIcon = Decode(config.CardIcon, MaxIconKiB, uploads),
+            CardIllustration = Decode(config.CardIllustration, MaxIllustrationKiB, uploads)
         };
     }
 
@@ -95,7 +97,7 @@ internal sealed class CardImages(string directory)
         try
         {
             await using var stream = Files.OpenAsset(directory, Folder + "/" + file);
-            if (stream.Length is < 12 or > 384 * 1024)
+            if (stream.Length is < 12 or > MaxIllustrationKiB * 1024)
             {
                 response.StatusCode = 404;
                 return;

@@ -26,6 +26,8 @@ $entries = [ordered]@{
     'Wnginx.exe' = Join-Path $output 'Wnginx.exe'
     'README.md' = Join-Path $PSScriptRoot 'README.md'
     'examples/site.cjs' = Join-Path $PSScriptRoot 'examples\site.cjs'
+    'examples/wnginx.deploy.xml' = Join-Path $PSScriptRoot 'examples\wnginx.deploy.xml'
+    'schemas/v1/wnginx.deploy.xsd' = Join-Path $PSScriptRoot 'schemas\v1\wnginx.deploy.xsd'
 }
 foreach ($file in $webFiles) {
     $entries[$file.Identity.Replace('\', '/')] = Join-Path $output $file.Identity

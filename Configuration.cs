@@ -85,9 +85,8 @@ internal sealed record ServiceConfig
         Environment.Count == other.Environment.Count &&
         Environment.All(kv => other.Environment.TryGetValue(kv.Key, out var value) && value == kv.Value);
 
-    public void Validate(Settings settings, bool checkFiles)
+    public void ValidateOptions(Settings settings)
     {
-        if (!Guid.TryParseExact(Id, "N", out _)) throw new ArgumentException("无效的服务 ID。");
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > 100 || Name.Any(char.IsControl))
             throw new ArgumentException("请填写 1 到 100 个字符的服务名称。");
         if (!Managed && Kind is not ("static" or "proxy"))
@@ -139,9 +138,16 @@ internal sealed record ServiceConfig
                 p.Value is null || p.Value.Contains('\0')) ||
             Environment.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != Environment.Count)
             throw new ArgumentException("路径、参数或环境变量格式不正确。");
+        if (Kind == "exe" && !Entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("原生程序需要以 .exe 结尾。");
+    }
+
+    public void Validate(Settings settings, bool checkFiles)
+    {
+        if (!Guid.TryParseExact(Id, "N", out _)) throw new ArgumentException("无效的服务 ID。");
+        ValidateOptions(settings);
         if (Kind == "proxy") return;
-        if (!IsLocalPath(Entry) || (Kind == "exe" && !Entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("请填写带盘符的本机绝对路径，原生程序需要以 .exe 结尾。");
+        if (!IsLocalPath(Entry)) throw new ArgumentException("请填写带盘符的本机绝对路径。");
         if (Managed && WorkingDirectory.Length != 0 && (!IsLocalPath(WorkingDirectory) ||
             (checkFiles && !Directory.Exists(WorkingDirectory))))
             throw new ArgumentException("工作目录必须是存在的本机绝对路径。");

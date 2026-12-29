@@ -151,6 +151,7 @@
           <p id="zip-status" role="status" hidden></p>
           <p id="zip-error" class="alert" role="alert" hidden></p>
           <div id="zip-options" hidden>
+            <label class="check" id="zip-manifest-label" hidden><input type="checkbox" id="zip-manifest">使用包内清单替换表单配置</label>
             <label class="check"><input type="checkbox" id="zip-full">全量更新，删除包中未包含的旧文件</label>
             <label class="check" id="zip-overwrite-label"><input type="checkbox" id="zip-overwrite">强制覆盖 data 目录中的数据</label>
             <p id="zip-policy"></p>
@@ -206,7 +207,7 @@
         <div class="preview">
           <strong>默认环境变量</strong>
           <code id="default-env"></code>
-          <p>上方填写的同名变量会覆盖默认值。请确保程序实际监听配置的端口。环境变量以明文保存在本机配置文件中。</p>
+          <p>上方填写的同名变量会覆盖默认值。请确保程序实际监听配置的端口。环境变量以明文保存在配置和备份中，请勿填写密码、令牌或密钥。</p>
         </div>
       </section>
       <section class="modal-body" id="card" hidden>

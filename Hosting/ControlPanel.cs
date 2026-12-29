@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -234,40 +235,49 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             value.Count == 1 && bool.TryParse(value[0], out bool flag) ? flag :
             throw new ArgumentException($"参数 {key} 需要填写 true 或 false。");
 
-        ServiceConfig? config = null;
-        bool isStatic;
-        if (inspect)
-        {
-            isStatic = request.Query["kind"].ToString() switch
-            {
-                "static" => true,
-                "dynamic" => false,
-                _ => throw new ArgumentException("请选择静态网站或动态网站。")
-            };
-        }
-        else
-        {
-            try
-            {
-                if (form["config"].Count != 1) throw new ArgumentException("请提供一份服务配置。");
-                config = JsonSerializer.Deserialize(form["config"].ToString(), AppJson.Default.ServiceConfig)
-                    ?? throw new ArgumentException("服务配置不能为空。");
-                isStatic = config.Kind == "static";
-            }
-            catch (Exception e) { throw new PackageException("服务配置", e); }
-        }
         using var stream = file.OpenReadStream();
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
-        var archive = new SiteArchive(zip, isStatic);
+        var archive = new SiteArchive(zip);
+        var manifest = DeployManifest.Read(archive, settings, services.AvailablePort);
         if (inspect)
-            await context.Response.WriteAsJsonAsync(services.Inspect(archive, isStatic), AppJson.Default.PackageSuggestion, null, ct);
+        {
+            var info = services.Inspect(archive, request.Query["kind"].ToString(), manifest);
+            await context.Response.WriteAsJsonAsync(info, AppJson.Default.PackageSuggestion, null, ct);
+        }
         else
         {
+            ServiceConfig config;
+            try { config = PackageConfig(form, manifest?.Config); }
+            catch (Exception e) { throw new PackageException("服务配置", e); }
             PackageResult result;
-            try { result = services.Deploy(config!, archive, Flag("full"), Flag("overwriteData"), ct); }
+            try { result = services.Deploy(config, archive, Flag("full"), Flag("overwriteData"), ct); }
             catch (Exception e) when (e is not PackageException) { throw new PackageException("网站部署", e); }
             await context.Response.WriteAsJsonAsync(result, AppJson.Default.PackageResult, null, ct);
         }
+    }
+
+    private static ServiceConfig PackageConfig(IFormCollection form, ServiceConfig? defaults)
+    {
+        var field = form["config"];
+        if (field.Count == 0 && defaults != null) return defaults;
+        if (field.Count != 1) throw new ArgumentException("请提供一份服务配置。");
+        var type = AppJson.Default.ServiceConfig;
+        if (defaults == null) return JsonSerializer.Deserialize(field.ToString(), type)
+            ?? throw new ArgumentException("服务配置不能为空。");
+
+        // Only fill missing properties on creation. Explicit false, empty
+        // collections and other edits from the operator must survive the POST.
+        if (JsonNode.Parse(field.ToString()) is not JsonObject supplied)
+            throw new ArgumentException("服务配置必须是 JSON 对象。");
+        if (supplied["id"] == null || JsonNode.DeepEquals(supplied["id"], ""))
+        {
+            foreach (var (key, value) in JsonSerializer.SerializeToNode(defaults, type)!.AsObject())
+                if (!supplied.ContainsKey(key)) supplied.Add(key, value?.DeepClone());
+        }
+        var config = supplied.Deserialize(type) ?? throw new ArgumentException("服务配置不能为空。");
+        if (config.Managed != defaults.Managed)
+            throw new ArgumentException("网站类型与 wnginx.deploy.xml 不一致。");
+        return config;
     }
 
     private static async Task<T> ReadAsync<T>(HttpRequest request, JsonTypeInfo<T> type) =>

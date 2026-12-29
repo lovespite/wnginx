@@ -47,9 +47,26 @@ $env:WNGINX_ALLOW_REMOTE_ADMIN = "1"
 
 点击“上传 ZIP”，选择静态或动态网站，再选择一个不超过 **50 MiB** 的 `.zip` 文件。面板先上传文件做预检，确认部署时会再次上传并校验。核对服务名称、路径前缀和启动配置后再提交。网站目录以服务 ID 命名，位于 `--data` 指定的数据目录下。
 
+### 随包提供部署清单
+
+在 ZIP 根目录放入 [`wnginx.deploy.xml`](examples/wnginx.deploy.xml)，新建网站时面板会自动选择静态或动态类型，填入名称、前缀、启动参数、非机密环境变量、路由、身份设置和应用卡片。提交前可以修改。更新网站默认沿用当前配置，可手动应用新清单。清单省略端口时，新建会选择空闲端口，更新时沿用原端口。
+
+在仓库根目录用 PowerShell 打包 [Node.js 示例](examples/site.cjs)。部署后访问 `/demo/api/user`，检查前缀、端口以及返回的 `demo` 和 `production` 是否均为 `true`。
+
+```powershell
+$files = ".\examples\site.cjs", ".\examples\wnginx.deploy.xml"
+Compress-Archive -LiteralPath $files -DestinationPath .\demo.zip
+```
+
+清单使用 [v1 XML Schema](schemas/v1/wnginx.deploy.xsd)。编辑器可直接引用 [GitHub 上的 XSD 原文件](https://raw.githubusercontent.com/lovespite/wnginx/master/schemas/v1/wnginx.deploy.xsd)。字段、静态站点写法和管理接口见[开发手册第 10 章](docs/developer-guide.html#deploy-manifest)。
+
+清单最多 256 KiB。Wnginx 在本地校验，发现错误会中止部署。清单不会解压到网站目录，也不计入部署结果的文件数。**请勿在清单中写入密码、令牌或密钥。** 环境变量会明文写入服务配置和备份。没有根目录清单的 ZIP 仍按下列规则处理。
+
+### 网站文件和更新策略
+
 - **静态网站** 解压到 `static\<服务 ID>\`。每个包都必须在根目录提供 `index.html` 或 `index.htm`。例如发布前端构建产物时，请压缩 `dist` 里面的文件，避免多包一层目录。两个首页都在本次 ZIP 中时优先使用 `index.html`。
-- **动态网站** 解压到 `servers\<服务 ID>\`。根据 `package.json` 的简单启动命令或 `main`、Bun 标记、常见 JS、TS、Python、Django 入口和独立 EXE 推测运行时、入口、工作目录、启动参数和可用端口。入口和工作目录相对于包根目录，工作目录留空使用包根。请核对程序实际监听的地址和端口。预检不会执行脚本或安装依赖。**只部署可信程序**，启动后的程序拥有当前 Windows 用户的权限。
-- 动态网站默认创建 `data\`，环境变量 `WNGINX_DATA_DIR` 指向该目录的绝对路径。首次部署会写入包内的初始数据。更新时沿用已有启动配置，默认忽略包内整个 `data/`，包括新增的数据文件。
+- **动态网站** 解压到 `servers\<服务 ID>\`。未提供清单时，根据 `package.json` 的简单启动命令或 `main`、Bun 标记、常见 JS、TS、Python、Django 入口和独立 EXE 推测运行时、入口、工作目录、启动参数和可用端口。入口和工作目录相对于包根目录，工作目录留空使用包根。请核对程序实际监听的地址和端口。预检不会执行脚本或安装依赖。**只部署可信程序**，启动后的程序拥有当前 Windows 用户的权限。
+- 动态网站默认创建 `data\`，环境变量 `WNGINX_DATA_DIR` 指向该目录的绝对路径。首次部署会写入包内的初始数据。更新时默认忽略包内整个 `data/`，包括新增的数据文件。
 
 点击服务行的编辑按钮并选择“更新 ZIP”。不选择文件时只保存配置。以下选项相互独立。
 

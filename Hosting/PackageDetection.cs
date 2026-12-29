@@ -1,10 +1,13 @@
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Wnginx;
 
 internal sealed record PackageSuggestion(string Kind, string Entry, string WorkingDirectory,
-    string[] Arguments, Dictionary<string, string> Environment, int Port, string Hint);
+    string[] Arguments, Dictionary<string, string> Environment, int Port, string Hint,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ServiceConfig? Manifest = null,
+    bool AutoPort = false);
 
 internal static class PackageDetection
 {
