@@ -166,6 +166,18 @@ def check_identity(folder: Path, run, stop, admin, request, upstream):
         session(secrets.token_hex(32), expected=401)
         cookie = session(token)
         session(None, cookie)
+        # An explicit application credential takes precedence over a valid
+        # dashboard cookie, even if the client advertises a page navigation.
+        keys = f"/api/services/{configs()['/secure']['id']}/api-keys"
+        issued = admin("POST", keys, {"pathPattern": "/secure/api"})
+        machine = {**document, **cookie, "X-API-Key": issued["key"]}
+        status, meta, body = request("GET", "/secure/api", machine)
+        assert status == 200 and "Set-Cookie" not in meta and "Location" not in meta
+        assert json.loads(body)["path"] == "/api?userName=api-key%2F" + issued["info"]["id"]
+        assert request("GET", "/secure/other", machine)[0] == 403
+        admin("POST", keys + "/" + issued["info"]["id"] + "/revoke", {})
+        assert request("GET", "/secure/api", machine)[0] == 401
+        session(None, cookie)
         for suffix in ("", "?userName=fake", "?userName=fake&userName=other"):
             status, meta, _ = request("GET", "/secure/" + suffix, {**document, **cookie})
             assert status == 307 and meta["Location"] == "/secure/?" + plain, (status, meta)

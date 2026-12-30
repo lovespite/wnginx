@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Wnginx 应用与服务开发手册，含子路径代理、静态 SPA、身份传递、认证边界、框架配置及可运行的前后端示例。">
-<title>应用与服务开发手册 · Wnginx 1.6.0</title>
+<title>应用与服务开发手册 · Wnginx 1.7.0</title>
 <style nonce="{{nonce}}">
 :root {
   --ink: #162f31;
@@ -195,7 +195,7 @@ dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var
         <circle cx="29" cy="11" r="2.1" fill="#a6f5c5"/>
       </svg>Wnginx
     </a>
-    <span class="version">v1.6.0</span>
+    <span class="version">v1.7.0</span>
     <div class="buttons">
       <button class="find" id="find" type="button" aria-label="搜索手册" aria-keyshortcuts="Control+k Meta+k" hidden>
         <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -242,12 +242,12 @@ dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var
     <div class="map-row"><b>浏览器请求</b><i></i><b>命中挂载</b><i></i><b>最终处理位置</b></div>
     <div class="map-row"><span>/orders/42</span> <i></i> <span>/orders</span> <i></i> <span class="end">dist\index.html</span></div>
     <div class="map-row"><span>/orders/api/me</span> <i></i> <span>/orders/api</span> <i></i> <span class="end">127.0.0.1:8890/me</span></div>
-    <p>第一行是找不到本地文件时的 HTML 导航。第二行要求有效会话，网关移除整个 API 前缀，再把账号写入上游请求头。<a href="#demo">查看完整示例</a></p>
+    <p>第一行是找不到本地文件时的 HTML 导航。第二行要求有效会话或 <a href="#api-keys">API Key</a>，网关移除整个 API 前缀，再把身份写入上游请求头。<a href="#demo">查看完整示例</a></p>
   </div>
 
   <section id="start">
     <h2><small>01</small>选择部署方式</h2>
-    <p>本手册按 Wnginx 1.6.0 的实现说明。网站入口默认监听 <code>0.0.0.0:8080</code>，本机浏览器用 <code>http://127.0.0.1:8080</code>。管理面板默认在 <code>http://127.0.0.1:9080/</code>，两者的认证相互独立。下文省略公开 URL 中相同的协议、主机和端口。</p>
+    <p>本手册按 Wnginx 1.7.0 的实现说明。网站入口默认监听 <code>0.0.0.0:8080</code>，本机浏览器用 <code>http://127.0.0.1:8080</code>。管理面板默认在 <code>http://127.0.0.1:9080/</code>，两者的认证相互独立。下文省略公开 URL 中相同的协议、主机和端口。</p>
     <div class="table">
       <table class="wide">
         <thead><tr><th>应用现状</th><th>面板选择</th><th>应用要做的事</th></tr></thead>
@@ -412,10 +412,10 @@ http.createServer((req, res) =&gt; {
     <h3 id="match">匹配顺序与保留路径</h3>
     <ol>
       <li><strong>先检查原始路径。</strong> 路径必须以 <code>/</code> 开始。双斜杠、反斜杠、完整的 <code>.</code> 或 <code>..</code> 段（含混合编码）、不完整或非法的百分号转义、编码分隔符 <code>%2F</code> / <code>%5C</code>、<code>%00</code>、已解码路径中的控制字符及请求目标中的原始 <code>#</code> 都会被拒绝，通常返回 400。此处的分隔符限制针对路径，查询值可含 <code>%2F</code>。正常 URL 片段由浏览器保留。</li>
-      <li><strong>处理应用中心。</strong> <code>/_wnginx</code> 及其子树保留。新服务不能占用 <code>/</code>。旧版已保存的根挂载启用时仍可处理根请求，应用中心固定入口为 <code>/_wnginx/</code>。</li>
+      <li><strong>检查应用密钥和保留路径。</strong> 如携带 Wnginx API Key，先核对密钥是否有效。密钥不能访问应用中心。<code>/_wnginx</code> 及其子树保留。新服务不能占用 <code>/</code>。旧版已保存的根挂载启用时仍可处理根请求，应用中心固定入口为 <code>/_wnginx/</code>。</li>
       <li><strong>按最长的完整前缀选择唯一挂载。</strong> 配置总长度含开头斜杠不超过 256，每段必须匹配 <code>[A-Za-z0-9_-]+</code>，不得有空段、点、通配符、查询串或末尾斜杠。前缀区分大小写且不得重复。匹配使用服务器已解码的路径，不按 Host、Referer、方法或查询参数分流。</li>
-      <li><strong>检查挂载和进程。</strong> 命中已停用的挂载，或受管进程未运行，返回 503。若没有匹配也没有旧根路由兜底，返回 404。已选中子挂载后，停用、认证失败、文件不存在、后端错误均不会重试父挂载。</li>
-      <li><strong>只应用命中项的认证策略。</strong> 先校验会话，再判断入口斜杠及身份参数跳转，最后才读文件、转发或发出端口跳转。父子挂载各自配置，停止子服务仍占用路径，删除后父服务可重新接管该路径。</li>
+      <li><strong>检查授权范围和服务状态。</strong> 若使用 API Key，先核对服务和路径是否在授权范围内。命中已停用的挂载，或受管进程未运行，返回 503。若没有匹配也没有旧根路由兜底，返回 404。已选中子挂载后，停用、认证失败、文件不存在、后端错误均不会重试父挂载。</li>
+      <li><strong>应用命中项的身份设置。</strong> 受保护服务在没有 API Key 时校验登录会话，再判断入口斜杠及身份参数跳转，最后才读文件、转发或发出端口跳转。父子挂载各自配置，停止子服务仍占用路径，删除后父服务可重新接管该路径。</li>
     </ol>
     <h3 id="strip">到底移除哪一段</h3>
     <p>以下各行独立，假设挂载都可用且认证已通过。动态代理目标固定为本机 <code>http://127.0.0.1:端口</code>。可以选择保留或移除<strong>完整命中前缀</strong>，没有任意正则替换或单独移除其中一段的选项。</p>
@@ -434,7 +434,7 @@ http.createServer((req, res) =&gt; {
     </div>
     <p>网关按段从原始请求目标截取后缀，保留原查询顺序、重复键、<code>+</code> 和转义，例如 <code>/orders/api/a%20b?q=a+b&amp;q=%23&amp;x=%2F</code> 转为 <code>/a%20b?q=a+b&amp;q=%23&amp;x=%2F</code>。启用 Query 身份传递时会<a href="#query">改写身份键</a>。签名 URL 须明确签的是哪一侧的路径和参数，并实测客户端与后端的规范化行为。</p>
     <h3 id="slash">斜杠、方法与跳转次数</h3>
-    <p>入口开关只作用于恰好等于非根挂载的路径。公开的 <code>/orders?lang=zh</code> 补为 <code>/orders/?lang=zh</code> 时返回 308。需身份的入口先校验会话，已登录后若需补斜杠或同步 Query，使用 307，可合并为一次跳转。真实静态子目录还可独立触发 308。<code>/orders/detail</code> 是否需要斜杠由该子目录或后端决定。</p>
+    <p>入口开关只作用于恰好等于非根挂载的路径。公开的 <code>/orders?lang=zh</code> 补为 <code>/orders/?lang=zh</code> 时返回 308。需身份的入口先校验身份，通过后若需补斜杠或同步 Query，使用 307，可合并为一次跳转。真实静态子目录还可独立触发 308。<code>/orders/detail</code> 是否需要斜杠由该子目录或后端决定。</p>
     <p>307 和 308 要求跟随跳转时保留方法与请求体，客户端仍可能选择不跟随。Webhook、上传、签名请求和纯 API 建议使用最终 URL 或关闭动态入口的补斜杠。若框架会从 <code>/orders/</code> 跳回 <code>/orders</code>，关闭入口补斜杠，清除已缓存的永久跳转后再测。</p>
     <h3 id="direct">端口直达的限制</h3>
     <p>在“端口跳转”下，访问 <code>http://10.42.0.1:8080/orders/api/me?x=1</code>，若命中 <code>/orders/api</code> 且目标端口 8890，网关直接发出 307 和 <code>Location: http://10.42.0.1:8890/me?x=1</code>。裸入口使用 <code>/</code>。目标协议固定为 HTTP，地址取接收连接的本机网卡 IP。只有回环连接且请求主机名为 <code>localhost</code> 时保留该名称。</p>
@@ -544,7 +544,34 @@ const socket = new WebSocket(url);</code></pre>
 
   <section id="auth">
     <h2><small>06</small>登录与网关校验</h2>
-    <p>“需要身份信息”保护的是命中该挂载的请求，包括资源、API 和 WebSocket 握手。应用卡片与需要登录的标记仍可公开显示。管理端口使用独立的 Basic Auth，应用中心账号没有管理权限，管理密码也不能建立应用中心会话。</p>
+    <p>“需要身份信息”保护的是命中该挂载的请求，包括资源、API 和 WebSocket 握手。浏览器用户可登录应用中心，程序可使用<a href="#api-keys">应用 API Key</a>。应用卡片与需要登录的标记仍可公开显示。管理端口使用独立的 Basic Auth，应用中心账号和应用密钥均没有管理权限。</p>
+    <h3 id="api-keys">用 API Key 调用应用</h3>
+    <p>以<a href="#demo-config">第 2 章的订单 API</a>为例。在管理面板的“订单 API”服务行点钥匙图标“管理 API Key”。路径规则填 <code>/orders/api/me</code>，备注填“订单服务联调”，点“创建 API Key”。复制以 <code>wsk-</code> 开头的完整密钥并存入调用程序的密钥库。完整值只显示一次，之后服务端仅保留前 5 位和后 5 位供识别。</p>
+    <div class="warning"><strong>需要限制匿名访问时，务必勾选“需要身份信息”。</strong> 颁发密钥不会改变未携带密钥时的访问策略。密钥适用于路径代理和静态目录，不适用于端口直达。跨设备请用 HTTPS，避免把密钥放进 URL、前端脚本、日志或部署清单。</div>
+    <figure>
+      <figcaption>PowerShell · 从调用方环境变量读取密钥，在本机联调</figcaption>
+      <pre><code>$headers = @{ Authorization = "Bearer $env:WNGINX_API_KEY" }
+Invoke-RestMethod -Uri "http://127.0.0.1:8080/orders/api/me" -Headers $headers -MaximumRedirection 0</code></pre>
+    </figure>
+    <p>也可改用 <code>X-API-Key: &lt;密钥&gt;</code>。每次请求只选一种请求头，查询参数不能用于密钥认证。网关移除用于验证的密钥，其他不带 <code>wsk-</code> 前缀的业务凭据按原规则传递。验证无需配置登录域，也不会创建会话。上例返回的 <code>userName</code> 是 <code>api-key/&lt;密钥 ID&gt;</code> 形式的程序身份。后端仍需检查该身份可执行的操作、可访问的资源和租户。</p>
+    <ul>
+      <li><strong>限定路径。</strong> 填写包含服务前缀的完整公开路径，最多 512 个字符。使用解码后的路径，不含查询串。规则不能含 <code>?</code>、<code>#</code>、<code>%</code>、反斜杠、双斜杠、控制字符或完整的 <code>.</code> 和 <code>..</code> 段。密钥请求的路径解码一次后若仍含 <code>%</code>，网关将拒绝访问，防止后端二次解码改变路径。</li>
+      <li><strong>精确匹配或使用通配符。</strong> 路径区分大小写，服务前缀后的 <code>*</code> 匹配零个或多个字符，可跨越斜杠。<code>/orders/api/*</code> 允许 <code>/orders/api/</code> 和 <code>/orders/api/items/42</code>，不含 <code>/orders/api</code>。规则只限制路径，不能限制 HTTP 方法。</li>
+      <li><strong>确认目标服务。</strong> 网关先按最长前缀选服务，再校验服务 ID 和移除前缀前的路径。<code>/orders</code> 的密钥即使允许 <code>/orders/*</code>，也无权访问独立挂载的 <code>/orders/api</code>。密钥无效、重复或已撤销返回 401。密钥有效但服务或路径不符、目标为端口直达时返回 403。校验失败不会改用登录会话。</li>
+      <li><strong>撤销与轮换。</strong> 在列表按备注和遮蔽值确认密钥，点“撤销”并确认。撤销对新请求立即生效，已建立的连接不受影响。轮换时可先创建新密钥，更新调用方及后端对新身份的授权，再撤销旧密钥。删除服务会使其密钥失效。</li>
+    </ul>
+    <h3 id="api-key-management">管理端口的 API Key 接口</h3>
+    <p>沿用<a href="#demo-config">创建服务的管理凭证和 POST 请求头</a>。从 <code>GET /api/state</code> 的 <code>services[].config.id</code> 取得服务 ID。网关在数据目录的 <code>api-keys.json</code> 中保存 SHA-256 摘要、遮蔽值及管理信息，重启后可继续使用密钥。</p>
+    <div class="table">
+      <table>
+        <thead><tr><th>方法和路径</th><th>请求和响应</th></tr></thead>
+        <tbody>
+          <tr><td><code>GET /api/services/{id}/api-keys</code></td><td>返回数组，每项含 <code>id</code>、<code>maskedKey</code>、<code>pathPattern</code>、<code>note</code> 和 <code>createdAt</code>。不返回密钥或摘要。</td></tr>
+          <tr><td><code>POST /api/services/{id}/api-keys</code></td><td>提交 <code>{"pathPattern":"/orders/api/me","note":"订单服务联调"}</code>。路径必填，备注可选，限单行 200 个字符。响应的 <code>key</code> 是唯一一次返回的完整密钥，<code>info</code> 与列表项相同。</td></tr>
+          <tr><td><code>POST /api/services/{id}/api-keys/{keyId}/revoke</code></td><td>用列表项的 <code>id</code> 填写 <code>{keyId}</code>，提交 <code>{}</code>。成功返回 <code>{"ok":true}</code> 并从列表移除。</td></tr>
+        </tbody>
+      </table>
+    </div>
     <h3 id="directory-login">从账号密码到网关会话</h3>
     <ol>
       <li><strong>启动时选定验证来源。</strong> <code>WNGINX_LDAP_DOMAIN</code> 填 Windows 域名，如 <code>corp.example.com</code>。值与服务器计算机名相同时，改用本机 Windows 网络登录。修改后要重启 Wnginx。登录任务还要确保启动环境能读到该变量。未配置时获取登录密钥或登录返回 503，检查会话返回 401，受保护挂载继续拒绝访客。</li>
@@ -554,7 +581,7 @@ const socket = new WebSocket(url);</code></pre>
     </ol>
     <div class="warning"><strong>仍要保护传输。</strong> 自签名证书和私钥在进程内生成，表单加密只覆盖指定登录字段。明文 HTTP 上的页面或公钥可能被替换，会话 Cookie、长期票据与业务数据也需要加密通道。HTTPS 前置代理应保留公开 Host，并防止客户端绕过它直接访问明文入口。</div>
     <h3 id="login-check">未登录时，何时返回 302，何时返回 401</h3>
-    <p>服务可用且需要身份时，网关按下列顺序判断是否为页面导航。每步取得确定结果即停止。页面跳转到 <code>/_wnginx/?login=</code> 加经过百分号编码的原始路径和查询，返回 302。其他请求直接返回 401，响应体可以为空。此判断不负责区分真实的 API 和页面业务。</p>
+    <p>访问需要身份的可用服务时，若请求没有提供 API Key，也没有有效会话，网关按下列顺序判断是否为页面导航。每步取得确定结果即停止。页面跳转到 <code>/_wnginx/?login=</code> 加经过百分号编码的原始路径和查询，返回 302。其他请求直接返回 401，响应体可以为空。此判断不负责区分真实的 API 和页面业务。</p>
     <div class="table">
       <table>
         <thead><tr><th>按顺序检查</th><th>如何判定</th></tr></thead>
@@ -613,7 +640,7 @@ const socket = new WebSocket(url);</code></pre>
 
   <section id="identity">
     <h2><small>07</small>传递身份与授权</h2>
-    <p>面板勾选“需要身份信息”后，选择传递方式、参数名和值类型。网关只传递已确认的短账号。它不提供用户密码、域组、角色、Windows 访问令牌或可由后端独立验签的身份声明。</p>
+    <p>面板勾选“需要身份信息”后，选择传递方式、参数名和值类型。登录用户传递短账号，<a href="#api-keys">API Key</a> 调用传递 <code>api-key/&lt;密钥 ID&gt;</code>，两者使用相同的传递方式和编码。网关不提供用户密码、域组、角色、Windows 访问令牌或可由后端独立验签的身份声明。</p>
     <div class="table">
       <table class="wide">
         <thead><tr><th>配置字段</th><th>默认值</th><th>取值和限制</th></tr></thead>
@@ -621,7 +648,7 @@ const socket = new WebSocket(url);</code></pre>
           <tr><td><code>requireIdentity</code></td><td><code>false</code></td><td>关闭时不要求登录，不注入账号，也不会把普通客户端同名参数当作已验证信息清理。</td></tr>
           <tr><td><code>identityTransport</code></td><td><code>query</code></td><td><code>query</code> 适用于三种方式。启用身份时，<code>header</code> 只支持动态服务的路径代理。</td></tr>
           <tr><td><code>identityParam</code></td><td>Query 用 <code>userName</code>，Header 用 <code>X-User-Name</code></td><td>省略时按传递方式取默认名。显式填写时为 1–64 个 ASCII 字母、数字、下划线、点或连字符。不能传空串或 null。</td></tr>
-          <tr><td><code>identityEncoding</code></td><td><code>plain</code></td><td><code>plain</code> 为短账号原文，<code>base64</code> 为其 UTF-8 字节的标准 Base64。编码可逆，不提供保密和完整性保证。</td></tr>
+          <tr><td><code>identityEncoding</code></td><td><code>plain</code></td><td><code>plain</code> 为身份原文，<code>base64</code> 为其 UTF-8 字节的标准 Base64。编码可逆，不提供保密和完整性保证。</td></tr>
         </tbody>
       </table>
     </div>
@@ -634,7 +661,7 @@ const socket = new WebSocket(url);</code></pre>
 Base64  /reports/?q=a+b&amp;q=%23&amp;uid=YWxpY2U%3D</code></pre>
     </figure>
     <ul>
-      <li>页面导航时，若规范化后的查询串有变化，网关发 307 同步浏览器地址。值和位置均已符合要求时无需再次为身份跳转。非导航请求通常只在网关内部改写，独立的入口斜杠规则依然生效。</li>
+      <li>使用登录会话进行页面导航时，若规范化后的查询串有变化，网关发 307 同步浏览器地址。值和位置均已符合要求时无需再次为身份跳转。API Key 调用及非导航请求只在网关内部改写身份，独立的入口斜杠规则依然生效。</li>
       <li>静态文件没有上游，页面脚本可以读取地址栏中的参数，但用户可以修改 URL 或本地状态。端口跳转只把账号放进最终 307 的地址，后续直连请求不再受网关控制。</li>
       <li>读取时让框架的查询解析器先解码一次，再按配置解 Base64 和 UTF-8，避免重复解码 <code>+</code>、<code>%</code>。禁止从混合了 Cookie、请求体和查询的参数集合取身份。若框架支持嵌套键或会归一化参数名，须拒绝歧义值。</li>
       <li>账号可能进入历史记录、复制的链接、代理或业务日志。若前端路由器每次进入都删除此参数并刷新，可能产生循环。需要隐藏地址栏账号时，优先使用受保护的动态 Header 代理，把前端账号显示交给 <code>/me</code>。</li>
@@ -652,7 +679,7 @@ Base64  /reports/?q=a+b&amp;q=%23&amp;uid=YWxpY2U%3D</code></pre>
     </div>
     <p>建议使用专用连字符头名。校验保留名时忽略大小写，先将 <code>_</code> 视作 <code>-</code>。禁用 <code>Content-</code>、<code>Proxy-</code>、<code>Sec-</code>、<code>If-</code> 开头的名称，也禁用以下完整名称。另应避开框架可能重写、合并或丢弃的名称。</p>
     <figure>
-      <figcaption>1.6.0 · 保留的完整头名</figcaption>
+      <figcaption>1.7.0 · 保留的完整头名</figcaption>
       <pre><code>Host  Connection  Keep-Alive  Transfer-Encoding  TE  Trailer  Upgrade  Expect
 Authorization  Cookie  Set-Cookie  Origin  Referer  Forwarded  X-Real-IP
 Accept  Accept-Encoding  Accept-Language  User-Agent  Range  X-HTTP-Method-Override
@@ -1033,14 +1060,14 @@ curl.exe -i --path-as-is "$g/orders/a%2Fb"</code></pre>
       <li>在隔离环境演练停用子服务、端口未就绪、ZIP 增量与全量更新和数据恢复。日志只保留排障必要信息。网关访问日志记录原始路径，不含查询串，应用和外层代理仍可能自行记录账号或凭据。</li>
     </ol>
     <h3 id="sources">实现与回归用例</h3>
-    <p>本文的网关规则对应 Wnginx 1.6.0。框架章节给出接入建议，升级框架或更换部署方式时应按所用版本复核。从应用中心打开时，源码链接指向 GitHub 主分支。离线打开时，源码链接需要完整仓库目录，单独保存本页仍可阅读正文和示例。</p>
+    <p>本文的网关规则对应 Wnginx 1.7.0。框架章节给出接入建议，升级框架或更换部署方式时应按所用版本复核。从应用中心打开时，源码链接指向 GitHub 主分支。离线打开时，源码链接需要完整仓库目录，单独保存本页仍可阅读正文和示例。</p>
     <ul>
       <li>配置与路由见 <a href="../Configuration.cs">Configuration.cs</a>、<a href="../Services.cs">Services.cs</a>、<a href="../Hosting/Gateway.cs">Gateway.cs</a>，集成用例见 <a href="../tests/smoke.py">smoke.py</a> 和 <a href="../tests/dashboard_checks.py">dashboard_checks.py</a>。</li>
       <li>静态站点、进程与更新见 <a href="../tests/static_checks.py">static_checks.py</a>、<a href="../tests/process_checks.py">process_checks.py</a>、<a href="../tests/package_checks.py">package_checks.py</a>。</li>
-      <li>身份流程见 <a href="../Dashboard/dashboard.js">应用中心登录与回跳</a>、<a href="../Hosting/LoginEncryption.cs">LoginEncryption.cs</a> 和 <a href="../tests/identity_checks.py">identity_checks.py</a>。仓库的身份集成用例使用临时身份记录，真实域控、网络策略和业务角色需要在目标环境另测。</li>
+      <li>身份流程见 <a href="../Dashboard/dashboard.js">应用中心登录与回跳</a>、<a href="../Hosting/LoginEncryption.cs">LoginEncryption.cs</a>、<a href="../ServiceApiKeys.cs">ServiceApiKeys.cs</a>、<a href="../tests/identity_checks.py">identity_checks.py</a> 和 <a href="../tests/api_key_checks.py">api_key_checks.py</a>。仓库的身份集成用例使用临时身份记录，真实域控、网络策略和业务角色需要在目标环境另测。</li>
     </ul>
   </section>
-  <footer><span>Wnginx 1.6.0 · 应用与服务开发手册</span><a href="#top">返回页首 ↑</a></footer>
+  <footer><span>Wnginx 1.7.0 · 应用与服务开发手册</span><a href="#top">返回页首 ↑</a></footer>
 </main>
 </div>
 <dialog id="finder" aria-label="搜索手册">

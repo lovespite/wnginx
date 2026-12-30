@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Primitives;
 using Yarp.ReverseProxy.Forwarder;
 
 namespace Wnginx;
@@ -40,11 +41,29 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
             return;
         }
 
+        // Consume only Wnginx credentials. An explicit bad or ambiguous key must
+        // never fall back to a browser session or reach an anonymous upstream.
+        StoredApiKey? apiKey = null;
+        var bearer = ApiCredential(request.Headers.Authorization, bearer: true);
+        var alternate = ApiCredential(request.Headers["X-API-Key"], bearer: false);
+        if ((bearer ?? alternate) is { } credential)
+        {
+            response.Headers.CacheControl = "no-store";
+            if ((bearer != null && alternate != null) || services.LookupApiKey(credential) is not { } stored)
+            {
+                response.StatusCode = 401;
+                return;
+            }
+            request.Headers.Remove(bearer != null ? "Authorization" : "X-API-Key");
+            apiKey = stored;
+        }
+
         var routes = services.Routes;
         // Previously saved root mounts retain their old entry point. The dedicated
         // dashboard URL remains available even when such a mount is active.
         if (Dashboard.IsReserved(path) || (path == "/" && !routes.Any(m => m.Depth == 0 && m.Enabled)))
         {
+            if (apiKey != null) { response.StatusCode = 403; return; }
             await _dashboard.ServeAsync(context, path);
             return;
         }
@@ -52,6 +71,11 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
         {
             if (!mount.Matches(path)) continue;
             var config = mount.Config;
+            if (apiKey != null && !apiKey.Allows(config, path))
+            {
+                response.StatusCode = 403;
+                return;
+            }
             if (!mount.Enabled || (config.Managed && processes.Status(config.Id).State != "running"))
             {
                 response.StatusCode = 503;
@@ -65,8 +89,11 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
             {
                 response.Headers.CacheControl = "no-store";
                 response.Headers["Referrer-Policy"] = "no-referrer";
-                var page = IsPageView(request, config.Prefix, navigation: true);
-                if (auth.User(request) is not { } name)
+                var page = apiKey == null && IsPageView(request, config.Prefix, navigation: true);
+                // '/' cannot occur in a dashboard account name. Never let an
+                // application credential impersonate the browser's signed-in user.
+                var name = apiKey == null ? auth.User(request) : "api-key/" + apiKey.Info.Id;
+                if (name == null)
                 {
                     if (page) response.Redirect("/_wnginx/?login=" + Uri.EscapeDataString(target));
                     else response.StatusCode = 401;
@@ -132,7 +159,7 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
                         if (IsPageView(request, config.Prefix)) traffic.Visit(config.Id);
                         return;
                     }
-                    var transformer = new ProxyTransform(mount, upstreamTarget, identityHeaderValue);
+                    var transformer = new ProxyTransform(mount, upstreamTarget, identityHeaderValue, apiKey != null);
                     var error = await forwarder.SendAsync(context, mount.Destination, _client, Options, transformer,
                         context.RequestAborted);
                     if (error != ForwarderError.None)
@@ -151,6 +178,29 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
             return;
         }
         response.StatusCode = 404;
+    }
+
+    // null means an unrelated header, "" means multiple credentials. A proxy
+    // may have combined duplicate header fields into a comma-separated list.
+    private static string? ApiCredential(StringValues values, bool bearer)
+    {
+        foreach (var value in values)
+        {
+            if (value == null || !value.Contains(StoredApiKey.Prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var part in value.Split(','))
+            {
+                var token = part.AsSpan().Trim();
+                if (bearer)
+                {
+                    if (token.Length <= 7 || token[6] is not (' ' or '\t') ||
+                        !token[..6].Equals("Bearer", StringComparison.OrdinalIgnoreCase)) continue;
+                    token = token[7..].TrimStart();
+                }
+                if (token.StartsWith(StoredApiKey.Prefix, StringComparison.OrdinalIgnoreCase))
+                    return values.Count == 1 && part.Length == value.Length ? token.ToString() : "";
+            }
+        }
+        return null;
     }
 
     // Replace all supplied copies, including encoded names, but leave every
@@ -221,7 +271,7 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
     public void Dispose() => _client.Dispose();
 }
 
-internal sealed class ProxyTransform(Mount mount, string target, string? identityHeaderValue) : HttpTransformer
+internal sealed class ProxyTransform(Mount mount, string target, string? identityHeaderValue, bool usingApiKey) : HttpTransformer
 {
     public static readonly HttpRequestOptionsKey<string> IdentityHeader = new("Wnginx.IdentityHeader");
 
@@ -272,7 +322,7 @@ internal sealed class ProxyTransform(Mount mount, string target, string? identit
     {
         var relay = await base.TransformResponseAsync(context, upstream, cancellationToken);
         var headers = context.Response.Headers;
-        if (mount.Config.RequireIdentity)
+        if (mount.Config.RequireIdentity || usingApiKey)
         {
             headers.CacheControl = "no-store";
             headers["Referrer-Policy"] = "no-referrer";

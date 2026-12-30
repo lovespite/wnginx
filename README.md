@@ -119,7 +119,7 @@ $env:WNGINX_LDAP_DOMAIN = "corp.example.com"
 | 查询参数（Query） | `/docs/?uid=alice` | `/docs/?uid=YWxpY2U%3D` | 路径代理、静态目录、端口直达 |
 | 请求头（Header） | `X-User-Name: alice` | `X-User-Name: YWxpY2U=` | 路径代理，包括受管程序和接入已有端口 |
 
-- 网关先校验登录会话。访客打开受保护页面会进入登录流程，未认证的 API 请求返回 401。
+- 未携带 [API Key](#应用-api-key) 时，网关校验登录会话。访客打开受保护页面会进入登录流程，未认证的 API 请求返回 401。
 - **Query** 会在页面地址和转发目标中写入用户名，替换已有同名参数，保留其他参数及重复值。接收端先按 URL 查询串解码。
 - **Header** 只在发往后端的请求中写入用户名，保留原始查询串。网关会覆盖客户端传入的全部同名请求头，名称匹配不区分大小写。后端应只信任来自网关的身份头，并限制对后端端口的直接访问。静态目录没有上游请求，端口直达的 307 跳转也无法让浏览器添加自定义请求头。
 - 明文请求头按 UTF-8 发送。如果后端不支持 UTF-8 请求头，请选择 Base64。两种方式的 Base64 都使用账号的 UTF-8 字节。接收端应先解码 Base64，再按 UTF-8 读取用户名。
@@ -140,6 +140,25 @@ $env:WNGINX_LDAP_DOMAIN = "corp.example.com"
 | `POST /_wnginx/auth/login` | 将含 `challenge`、`userName`、`password` 的 UTF-8 JSON 整体加密，只提交 Base64 密文 `encrypted` 和布尔值 `remember`。成功后设置 HttpOnly 会话 Cookie，并返回 `userName` 和 `token`。未勾选记住账号时 `token` 为 null。 |
 | `POST /_wnginx/auth/session` | 传入保存的 `token` 恢复会话，或传 `{"token":null}` 检查当前 Cookie。只使用服务端确认的账号。 |
 | `POST /_wnginx/auth/logout` | 提交当前 `token`，未记住账号时传 null。注销成功返回 204。 |
+
+### 应用 API Key
+
+程序可凭 API Key 调用指定服务，无需登录应用中心或配置登录域。**要阻止匿名访问，请在目标服务勾选“需要身份信息”。** 仅创建密钥不会关闭原有的公开访问。路径代理和静态目录支持密钥，端口直达不支持。
+
+1. 在管理面板找到实际处理 API 的服务，点击该行的钥匙图标“管理 API Key”。填写路径规则，例如 `/application/api/*`，可加备注“库存同步任务”，再点“创建 API Key”。
+2. 立即复制并妥善保存以 `wsk-` 开头的完整密钥。**完整值只显示一次**，此后服务端只返回前 5 位和后 5 位，中间遮蔽。遗失时请撤销并重新创建。
+3. 调用程序向网站端口发送请求，使用 `Authorization: Bearer <密钥>` 或 `X-API-Key: <密钥>`，二选一。网关不从查询参数读取密钥，验证后也不会把密钥转发给后端。不要把密钥放入 URL、前端代码或日志。跨设备调用请使用 HTTPS。
+
+本机 PowerShell 示例从调用程序的环境变量 `WNGINX_API_KEY` 读取密钥。请先通过安全存储设置该变量。
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:WNGINX_API_KEY" }
+Invoke-RestMethod -Uri "http://127.0.0.1:8080/application/api/orders" -Headers $headers -MaximumRedirection 0
+```
+
+- **路径范围**　填写移除前缀前的完整公开路径，不含查询串。区分大小写，默认精确匹配，`*` 可匹配零个或多个字符，包括 `/`。`/application/api/*` 匹配 `/application/api/orders/42`，不匹配 `/application/api`。若更长的前缀命中另一服务，必须使用该服务的密钥。
+- **后端身份**　受保护的服务沿用 Query 或 Header 和编码设置，得到 `api-key/<密钥 ID>` 形式的程序身份。后端应按该身份单独授权。无效或已撤销的密钥返回 401，密钥有效但服务或路径不符返回 403。
+- **撤销与保管**　在原列表按备注和遮蔽值确认密钥，点击“撤销”并确认，新请求立即失效，已建立的连接不受影响。删除服务会使其密钥失效。数据目录中的 `api-keys.json` 保存 SHA-256 摘要、遮蔽值和管理信息，重启后仍然有效。管理接口和联调示例见[开发手册](docs/developer-guide.html#api-keys)。
 
 ### 统计和热度
 
@@ -263,7 +282,7 @@ $env:WNGINX_LDAP_DOMAIN = "corp.example.com"
 
 迁移后，`services.json` 和管理接口 `/api/state` 的 `cardIcon`、`cardIllustration` 用 `/_wnginx/image/<内容哈希>.<扩展名>` 引用上传图片。再次编辑时可原样提交该服务已有的引用，新图片仍使用 data URL 上传。增删服务仍会重写整份服务配置，普通网关请求直接使用内存中的路由表。
 
-**备份或移动实例时，请将 `services.json` 和 `card-images\` 一起保存。** 建议停机后复制整个数据目录。迁移备份也包含明文环境变量，请妥善保管。若要回退旧版，先停止服务并另存当前数据，再用迁移前的备份还原 `services.json`。该备份不含迁移后的编辑。
+**备份或移动实例时，请将 `services.json`、`card-images\` 和已有的 `api-keys.json` 一起保存。** 建议停机后复制整个数据目录。还原旧密钥文件可能重新启用备份后撤销的密钥，恢复时请先核对清单。迁移备份也包含明文环境变量，请妥善保管。若要回退旧版，先停止服务并另存当前数据，再用迁移前的备份还原 `services.json`。该备份不含迁移后的编辑。
 
 ## 构建与验证
 
@@ -276,6 +295,6 @@ Windows x64 构建环境需要 .NET 11 SDK、Visual Studio C++ 桌面工具和 W
 python .\tests\smoke.py
 ```
 
-集成测试使用临时数据目录和随机空闲端口。远程管理测试会短暂在所有 IPv4 网卡上监听管理端口，测试请求只通过回环地址发送。测试覆盖管理开关、认证、公开卡片、标签校验与持久化、访问统计、通知校验、News! 文件管理和公开访问、两种路由模式、路径边界、请求体、重定向、Cookie、WebSocket、静态文件、进程生命周期、配置持久化及登录命令。域登录测试使用临时身份记录，覆盖 RSA 加解密、重复提交拦截、身份恢复与注销、路由保护、Query 和 Header 两种传递方式、同名请求头覆盖及用户名编码，不向真实域控提交账号密码。不安装计划任务。测试依赖 Python 3，缺少 Node 或 Bun 时会明确标记跳过。
+集成测试使用临时数据目录和随机空闲端口。远程管理测试会短暂在所有 IPv4 网卡上监听管理端口，测试请求只通过回环地址发送。测试覆盖管理开关、认证、公开卡片、标签校验与持久化、访问统计、通知校验、News! 文件管理和公开访问、两种路由模式、路径边界、请求体、重定向、Cookie、WebSocket、静态文件、进程生命周期、配置持久化及登录命令。API Key 测试覆盖颁发、服务端遮蔽、路径与服务隔离、重启和撤销。域登录测试使用临时身份记录，覆盖 RSA 加解密、重复提交拦截、身份恢复与注销、路由保护、Query 和 Header 两种传递方式、同名请求头覆盖及用户名编码，不向真实域控提交账号密码。不安装计划任务。测试依赖 Python 3，缺少 Node 或 Bun 时会明确标记跳过。
 
 本机已使用 .NET SDK 11.0.101 发布并运行 Windows x64 Native AOT 版本。四类后端的集成测试均通过。另用 Edge 验证了面板操作、示例双站点和深层链接。任务 XML 经 Windows 任务计划程序 `TASK_VALIDATE_ONLY` 校验，未执行实际注册和注销后重新登录测试。已从本机通过局域网 IPv4 地址验证远程管理开关和面板链接，未进行跨设备、互联网或高并发生产负载测试。

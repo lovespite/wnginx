@@ -130,6 +130,7 @@ td small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px
 .route a { display: flex; gap: 5px; align-items: center; min-width: 0; font-weight: 600 }
 .route .icon { width: 14px; height: 14px; flex-shrink: 0 }
 .controls { justify-content: flex-end; gap: 1px }
+.controls button { padding-inline: 5px }
 .controls .remove:hover { color: var(--red); background: #fff1f1 }
 .controls .start { color: var(--accent) }
 .task { justify-content: space-between; padding: 22px 6px; margin-bottom: 30px }
@@ -228,6 +229,28 @@ form p { font-size: 13px }
 #presets button { font-size: 12px; padding: 3px; gap: 4px; display: grid; grid-template-columns: minmax(0, 1fr); color: var(--muted) }
 #presets button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600 }
 #presets img { width: 100%; aspect-ratio: 2.5; object-fit: cover; border-radius: 5px }
+#key-manager { width: min(630px, 94%) }
+#key-manager p, #key-issued p { font-size: 13px; overflow-wrap: anywhere }
+#key-policy.notice { color: #805025 }
+#key-form { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) }
+#key-help { margin-top: -6px }
+#key-form .flex { align-items: end }
+#key-form label, #keys-list .grow { min-width: 0 }
+#keys-status { margin-top: 6px }
+#keys-list {
+  margin: 9px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  max-height: 36dvh; overflow: auto; overscroll-behavior: contain;
+}
+#keys-list li { padding: 12px 14px; overflow-wrap: anywhere }
+#keys-list li + li { border-top: 1px solid var(--line) }
+#keys-list strong { font-weight: 600 }
+#keys-list code { display: block; color: var(--accent); margin-block: 3px }
+#keys-list .key-mask { display: inline-block; margin: 0 12px 0 0; color: var(--ink) }
+#keys-list small { display: inline-block; color: var(--muted); font-variant-numeric: tabular-nums }
+#keys-list button { color: var(--red); font-size: 13px; padding-block: 6px }
+#key-secret { color: var(--accent); font-size: 16px; word-break: break-all; user-select: all }
+#key-issued strong { color: var(--ink) }
+#key-copy-status { color: var(--accent) }
 #site-files { width: min(700px, 94%) }
 #site-files p, #text-editor p, #files-up { font-size: 13px }
 #files-path { overflow-wrap: anywhere; color: var(--accent) }
@@ -363,6 +386,8 @@ main > .alert { margin-bottom: 18px }
   #restart-note { width: 100% }
   .modal-title, .modal-body, .modal-foot { padding: 15px 16px }
   .modal-foot button { padding-inline: 14px }
+  #key-form .flex { flex-direction: column; align-items: stretch }
+  #keys-list li { padding: 10px }
   .news-upload { align-items: start; flex-direction: column }
   #news-list li { padding: 10px; gap: 4px }
   #news-list .controls span { display: none }
@@ -381,6 +406,7 @@ main > .alert { margin-bottom: 18px }
   .actions .icon { display: none }
   #source button { font-size: 12px }
   .controls { gap: 3px }
+  .controls button { padding-inline: 8px }
 }
 @media (max-width: 360px) {
   .brand { gap: 5px; font-size: 17px }

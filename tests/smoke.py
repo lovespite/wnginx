@@ -21,6 +21,7 @@ from process_checks import check_processes
 from package_checks import check_packages
 from dashboard_checks import check_dashboard, PNG_URL
 from identity_checks import check_identity, check_unconfigured_login
+from api_key_checks import check_api_keys
 from news_checks import check_news, read_news
 from web_checks import stage_install, check_web_assets
 
@@ -283,6 +284,7 @@ def suite(folder: Path, upstream: int):
         stop(process)
 
     check_identity(folder, run, stop, admin, request, upstream)
+    check_api_keys(Path(cli[-1]), run, stop, admin, request, upstream, call, panel, auth)
 
     # A second loopback address exercises the wildcard listener without sending credentials off-machine.
     other = "127.0.0.2"

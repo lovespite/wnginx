@@ -24,9 +24,11 @@ internal sealed partial class Services
         _processes = processes;
         _traffic = traffic;
         _file = Path.Join(directory, "services.json");
+        _apiKeyFile = Path.Join(directory, "api-keys.json");
         _images = new CardImages(directory);
         var uploads = new Dictionary<string, byte[]>();
         _configs = Files.Load(_file, AppJson.Default.ServiceConfigArray, []);
+        _apiKeys = LoadApiKeys(_apiKeyFile);
         var migrated = _configs.Select(c => CardImages.ExtractUploads(c, uploads)).ToArray();
         foreach (var service in migrated)
         {
@@ -241,6 +243,7 @@ internal sealed partial class Services
                     Commit(_configs.Where(c => c != service).ToArray(), previous: service);
                     _traffic.Remove(service.Id);
                     Stop(service);
+                    RemoveApiKeys(service.Id);
                 }
                 else if (action == "stop") Stop(service);
                 else if (action is "start" or "restart")
@@ -272,7 +275,8 @@ internal sealed record Mount(ServiceConfig Config, bool Enabled)
 {
     public string Destination { get; } = $"http://127.0.0.1:{Config.Port}";
     public int Depth { get; } = Config.Prefix == "/" ? 0 : Config.Prefix.Count(c => c == '/');
-    public bool Matches(string path) => Config.Prefix == "/" ||
-        (path.StartsWith(Config.Prefix, StringComparison.Ordinal) &&
-            (path.Length == Config.Prefix.Length || path[Config.Prefix.Length] == '/'));
+    public bool Matches(string path) => Matches(Config.Prefix, path);
+    public static bool Matches(string prefix, string path) => prefix == "/" ||
+        (path.StartsWith(prefix, StringComparison.Ordinal) &&
+            (path.Length == prefix.Length || path[prefix.Length] == '/'));
 }

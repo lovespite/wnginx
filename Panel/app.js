@@ -160,10 +160,11 @@ function serviceRow(service, query) {
   }
   if (service.packageRoot) controls.append(button("folder", "浏览网站文件", () => openSiteFiles(c)));
   controls.append(
+    button("key", "管理 API Key", () => openApiKeys(c)),
     button("logs", "查看日志", () => viewLogs(c)),
     button("edit", service.packageRoot ? "编辑服务或更新 ZIP" : "编辑", () => openEditor(c)),
     button("delete", "删除", () => confirmChange(
-      "删除服务？", "将移除“" + c.name + "”的配置并停止对应的托管进程或路由，保留本机文件。",
+      "删除服务？", "将移除“" + c.name + "”的配置和全部 API Key，停止对应的托管进程或路由，保留本机文件。",
       "删除", () => mutate(path + "delete", {}, "已删除 " + c.name, $("confirm")), true), "remove")
   );
   row.insertCell().append(controls);
@@ -1001,6 +1002,94 @@ $("config").onsubmit = event => {
 };
 $("log-refresh").onclick = refreshLogs;
 
+const keyManager = $("key-manager"), keyIssued = $("key-issued");
+const panelDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+let keysApi;
+
+function openApiKeys(config) {
+  keysApi = "services/" + encodeURIComponent(config.id) + "/api-keys";
+  $("keys-title").textContent = config.name + " · 管理 API Key";
+  const direct = config.routeMode === "redirect";
+  $("key-form").hidden = direct;
+  $("key-policy").textContent = direct
+    ? "端口直达会跳过网关，无法创建或使用 API Key。仍可撤销已有密钥。"
+    : config.requireIdentity
+      ? "应用程序可使用密钥以独立身份访问授权路径，无需登录应用中心。"
+      : "当前服务允许匿名访问。创建密钥后仍然公开。如需限制访问，请在“编辑 → 服务与路由”中勾选“需要身份信息”。";
+  $("key-policy").className = direct || !config.requireIdentity ? "preview notice" : "";
+  const prefix = config.prefix === "/" ? "" : config.prefix;
+  $("key-path").value = prefix + (/\/api$/i.test(prefix) ? "/*" : "/api/*");
+  $("key-note").value = "";
+  keyManager.showModal();
+  loadApiKeys();
+}
+
+function apiKeyRow({ id, maskedKey, pathPattern, note, createdAt }) {
+  const row = element("li", "flex");
+  const info = element("div", "grow");
+  info.append(element("strong", "", note || "未填写备注"), element("code", "", pathPattern),
+    element("code", "key-mask", maskedKey), element("small", "", panelDate.format(new Date(createdAt)) + " 创建"));
+  const revoke = element("button", "", "撤销");
+  revoke.setAttribute("aria-label", "撤销 " + maskedKey);
+  revoke.onclick = () => confirmChange("撤销 API Key？",
+    (note ? "“" + note + "”的密钥 " : "密钥 ") + maskedKey + " 将立即失效，无法恢复。",
+    "撤销", async () => {
+      const result = await dialogRequest($("confirm"), () => api(keysApi + "/" + encodeURIComponent(id) + "/revoke", {}));
+      if (!result) return;
+      $("confirm").close();
+      loadApiKeys("已撤销 " + maskedKey);
+    }, true);
+  row.append(info, revoke);
+  return row;
+}
+
+async function loadApiKeys(feedback = "") {
+  const list = $("keys-list");
+  list.hidden = true;
+  list.replaceChildren();
+  $("keys-count").textContent = "已颁发的密钥";
+  message("keys-status", "正在读取…");
+  const keys = await dialogRequest(keyManager, () => api(keysApi));
+  message("keys-status", feedback || (keys?.length === 0 ? "暂无密钥。" : ""));
+  if (!keys?.length) return;
+  $("keys-count").textContent += " · " + keys.length;
+  list.replaceChildren(...keys.map(apiKeyRow));
+  list.hidden = false;
+  list.scrollTop = 0;
+}
+
+$("keys-refresh").onclick = () => loadApiKeys();
+$("key-form").onsubmit = async event => {
+  event.preventDefault();
+  const pathPattern = $("key-path").value.trim(), note = $("key-note").value.trim();
+  const issued = await dialogRequest(keyManager, () => api(keysApi, { pathPattern, note }));
+  if (!issued) return;
+  $("key-note").value = "";
+  message("key-copy-status");
+  $("key-secret").textContent = issued.key;
+  keyIssued.showModal();
+};
+$("key-copy").onclick = async () => {
+  const secret = $("key-secret");
+  try {
+    await navigator.clipboard.writeText(secret.textContent);
+    message("key-copy-status", "已复制密钥。");
+  } catch {
+    secret.focus();
+    window.getSelection().selectAllChildren(secret);
+    message("key-copy-status", "浏览器未允许自动复制，请手动复制选中的密钥。");
+  }
+};
+keyIssued.onclose = () => {
+  $("key-secret").textContent = "";
+  if (keyManager.open) loadApiKeys();
+};
+window.addEventListener("pagehide", () => {
+  // A page restored from the back/forward cache must never reveal the key again.
+  $("key-secret").textContent = "";
+  if (keyIssued.open) keyIssued.close();
+});
+
 const siteFiles = $("site-files"), textEditor = $("text-editor"), textSource = $("text-source");
 let fileApi, fileDirectory, textFile, textOriginal, fileHint;
 
@@ -1100,7 +1189,6 @@ const newsEditor = $("news-editor");
 const newsSource = $("news-html");
 const newsPreview = $("news-preview");
 const newsToggle = $("news-preview-toggle");
-const newsDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 
 function newsRequest(dialog, action) {
   message("news-status");
@@ -1141,7 +1229,7 @@ function newsRow({ name, size, modified }) {
     title.append(link);
   } else title.append(label);
   const bytes = size < 1024 ? size + " B" : (size / 1024).toFixed(1) + " KiB";
-  info.append(title, element("small", "", bytes + " · " + newsDate.format(new Date(modified))));
+  info.append(title, element("small", "", bytes + " · " + panelDate.format(new Date(modified))));
   const controls = element("div", "controls flex");
   const edit = button("edit", "编辑 " + name, () => editNews(name));
   const remove = button("delete", "删除 " + name, () => confirmChange(

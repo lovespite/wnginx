@@ -169,6 +169,8 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             }
             else if (isAction && parts[4] == "logs")
                 await response.WriteAsJsonAsync(services.Logs(parts[3]), AppJson.Default.LogView, null, ct);
+            else if (isAction && parts[4] == "api-keys")
+                await response.WriteAsJsonAsync(services.ListApiKeys(parts[3]), AppJson.Default.ApiKeyInfoArray, null, ct);
             else if (isAction && parts[4] is "files" or "text")
             {
                 var relative = request.Query["path"];
@@ -200,7 +202,15 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             await response.WriteAsJsonAsync(services.Text(parts[3], edit.Path, edit), AppJson.Default.PackageText, null, ct);
             return;
         }
-        if (path == "/api/services") services.Save(await ReadAsync(request, AppJson.Default.ServiceConfig));
+        if (isAction && parts[4] == "api-keys")
+        {
+            var input = await ReadAsync(request, AppJson.Default.ApiKeyRequest);
+            await response.WriteAsJsonAsync(services.IssueApiKey(parts[3], input), AppJson.Default.IssuedApiKey, null, ct);
+            return;
+        }
+        if (parts is ["", "api", "services", var serviceId, "api-keys", var keyId, "revoke"])
+            services.RevokeApiKey(serviceId, keyId);
+        else if (path == "/api/services") services.Save(await ReadAsync(request, AppJson.Default.ServiceConfig));
         else if (path is "/api/news/upload" or "/api/news/edit")
             news.Save(await ReadAsync(request, AppJson.Default.NewsPage), upload: path == "/api/news/upload");
         else if (path == "/api/news/delete")
