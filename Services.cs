@@ -118,20 +118,31 @@ internal sealed partial class Services
     private void Refresh() => _routes = _configs.OrderByDescending(c => c.Prefix.Length)
         .Select(c => new Mount(c, _enabled.Contains(c.Id))).ToArray();
 
-    public void StartConfigured()
+    public string[] RunningIds()
+    {
+        lock (_gate) return _configs.Where(IsLive).Select(c => c.Id).ToArray();
+    }
+
+    public int StartConfigured(HashSet<string>? restore = null)
     {
         lock (_gate)
         {
-            foreach (var service in _configs.Where(s => s.AutoStart))
+            var failures = 0;
+            foreach (var service in _configs.Where(s => restore?.Contains(s.Id) ?? s.AutoStart))
             {
                 try
                 {
                     if (service.Managed) _processes.Stop(service.Id);
                     Start(service);
                 }
-                catch (Exception e) { _processes.Log(service.Id, $"启动失败：{e.Message}"); }
+                catch (Exception e)
+                {
+                    failures++;
+                    _processes.Log(service.Id, $"启动失败：{e.Message}");
+                }
             }
             Refresh();
+            return failures;
         }
     }
 
@@ -178,6 +189,9 @@ internal sealed partial class Services
 
     private ServiceConfig Prepare(ServiceConfig config, ServiceConfig? old, Dictionary<string, byte[]> uploads, bool checkFiles)
     {
+        // Only the pause/resume actions change a window. A stale editor or ZIP
+        // update must neither cancel a new pause nor restore a cancelled one.
+        config = config with { Maintenance = old?.Maintenance is { } m && m.End > DateTimeOffset.UtcNow ? m : null };
         if (config.CardIllustration == "")
             config = config with { CardIllustration = old?.CardIllustration ?? PickIllustration(IllustrationUsage()) };
         // An edit can retain its own images. New images must pass upload validation.
@@ -228,6 +242,26 @@ internal sealed partial class Services
                 throw new ApplyException("配置已保存，应用失败：" + e.Message, e);
             }
             finally { Refresh(); }
+        }
+    }
+
+    public void SetMaintenance(string id, RouteMaintenance? maintenance)
+    {
+        lock (_gate)
+        {
+            var service = Find(id);
+            if (maintenance != null)
+            {
+                maintenance.Validate();
+                if (maintenance.End <= DateTimeOffset.UtcNow)
+                    throw new ArgumentException("维护结束时间必须晚于当前时间。");
+                maintenance = maintenance with { Reason = maintenance.Reason.Trim() };
+            }
+            if (service.Maintenance == maintenance) return;
+            Commit(WithService(service with { Maintenance = maintenance }, service));
+            Refresh();
+            _processes.Log(id, maintenance == null ? "已取消路由维护" :
+                $"已设置路由维护：{maintenance.Start:O} 至 {maintenance.End:O}");
         }
     }
 

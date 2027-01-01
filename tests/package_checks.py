@@ -12,6 +12,7 @@ from urllib.parse import quote
 import zipfile
 
 from dashboard_checks import PNG, PNG_URL
+from maintenance_checks import maintenance_window
 from process_checks import PYTHON_SITE
 
 
@@ -127,7 +128,10 @@ def check_packages(data: Path, admin, request, call, panel, auth):
             services.chmod(stat.S_IWRITE)
         assert services.read_bytes() == original and state(service_id)["config"] == row["config"]
         assert (root / "new.txt").read_bytes() == b"new" and request("GET", "/zip-web/")[2] == b"updated"
+        admin("POST", endpoint + "/pause", maintenance_window())
         counts(upload({"index.html": "full"}, static, full=True), created=1, removed=4)
+        assert request("GET", "/zip-web/")[0] == 503
+        admin("POST", endpoint + "/resume", {})
         assert [p.name for p in root.iterdir()] == ["index.html"]
         assert request("GET", "/zip-web/")[2] == b"full"
         counts(upload({"index.htm": "new extension"}, static), created=1)

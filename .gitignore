@@ -21,6 +21,9 @@ admin.sha256
 api-keys.json
 identities/
 running.lock
+.wnginx-update.lock
+.wnginx-update/
+/updates/
 settings.json
 services.json
 services.json.*.bak

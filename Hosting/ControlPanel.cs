@@ -11,14 +11,16 @@ using Microsoft.AspNetCore.Http.Features;
 namespace Wnginx;
 
 internal sealed class ControlPanel(Settings settings, Services services, LoginTask login, byte[] credential,
-    NoticeStore notices, News news, bool allowRemoteAdmin)
+    NoticeStore notices, News news, bool allowRemoteAdmin, SelfUpdate update)
 {
     private static readonly Dictionary<string, WebAsset> Assets = new(StringComparer.Ordinal)
     {
         ["/"] = new("Panel/index.html", "text/html; charset=utf-8"),
         ["/news-preview.html"] = new("Panel/news-preview.html", "text/html; charset=utf-8"),
         ["/app.css"] = new("Panel/app.css", "text/css; charset=utf-8"),
-        ["/app.js"] = new("Panel/app.js", "text/javascript; charset=utf-8")
+        ["/app.js"] = new("Panel/app.js", "text/javascript; charset=utf-8"),
+        ["/_wnginx/credentials.js"] = new("Dashboard/credentials.js", "text/javascript; charset=utf-8"),
+        ["/_wnginx/vendor/forge.min.js"] = new("Dashboard/vendor/forge.min.js", "text/javascript; charset=utf-8")
     };
 
     public static byte[] LoadCredential(string directory, bool reset, bool background)
@@ -60,6 +62,12 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         return allowRemoteAdmin && host.Host == context.Connection.LocalIpAddress?.ToString();
     }
 
+    // Remote administration is already opt-in. For upgrades also restrict the
+    // direct socket peer to loopback, private IPv4 or a link-local LAN address.
+    private static bool AllowsUpdate(IPAddress remote) =>
+        IPAddress.IsLoopback(remote) || remote.GetAddressBytes() is
+            [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _] or [169, 254, _, _];
+
     public async Task HandleAsync(HttpContext context)
     {
         var request = context.Request;
@@ -81,6 +89,11 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             return;
         }
         var path = request.Path.Value ?? "";
+        if (path.StartsWith("/api/update", StringComparison.Ordinal) && !AllowsUpdate(context.Connection.RemoteIpAddress!))
+        {
+            response.StatusCode = 403;
+            return;
+        }
         if (path.StartsWith(CardImages.Prefix, StringComparison.Ordinal))
         {
             await services.ServeImageAsync(context, path, includeStopped: true);
@@ -112,7 +125,9 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
                 // One byte of HTML can take six bytes when JSON-escaped.
                 feature.MaxRequestBodySize = path switch
                 {
-                    "/api/packages" or "/api/packages/inspect" => SiteArchive.MaxBytes + 2 * 1024 * 1024,
+                    "/api/packages" or "/api/packages/inspect" or "/api/update/inspect" =>
+                        SiteArchive.MaxBytes + 2 * 1024 * 1024,
+                    "/api/update/apply" => 4096,
                     "/api/news/upload" or "/api/news/edit" => 6 * News.MaxBytes + 4096,
                     _ when path.StartsWith("/api/services/") && path.EndsWith("/text") =>
                         6 * PackageFiles.MaxTextBytes + 16384,
@@ -127,13 +142,15 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             {
                 KeyNotFoundException or FileNotFoundException or DirectoryNotFoundException => 404,
                 BadHttpRequestException bad => bad.StatusCode,
+                LoginFailure loginError => loginError.Status,
                 JsonException or ArgumentException or InvalidDataException or EndOfStreamException => 400,
                 InvalidOperationException => 409,
                 _ => 500
             };
             var source = e is PackageException package ? package.Origin :
                 path is "/api/packages" or "/api/packages/inspect" ? "ZIP 上传" : null;
-            await response.WriteAsJsonAsync(new ApiError(e.Message, e is ApplyException, source), AppJson.Default.ApiError,
+            var message = path == "/api/update/apply" && e is JsonException ? "升级请求无效，请重新验证身份。" : e.Message;
+            await response.WriteAsJsonAsync(new ApiError(message, e is ApplyException, source), AppJson.Default.ApiError,
                 null, context.RequestAborted);
         }
     }
@@ -156,6 +173,13 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             if (path == "/api/state")
                 await response.WriteAsJsonAsync(new PanelState(settings.Listen, allowRemoteAdmin, login.Enabled, services.Views()),
                     AppJson.Default.PanelState, null, ct);
+            else if (path == "/api/update")
+                await response.WriteAsJsonAsync(update.State(), AppJson.Default.UpdateState, null, ct);
+            else if (path == "/api/update/key")
+            {
+                var key = update.IssueKey(request.Query["id"].ToString(), context.Connection.RemoteIpAddress!);
+                await response.WriteAsJsonAsync(key, AppJson.Default.LoginKey, null, ct);
+            }
             else if (notice != null)
                 await response.WriteAsJsonAsync(notice.Current, AppJson.Default.Notice, null, ct);
             else if (path == "/api/news")
@@ -184,16 +208,33 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         }
         if (!HttpMethods.IsPost(request.Method)) { response.StatusCode = 405; return; }
         // Basic credentials are ambient in browsers. Do not allow cross-origin forms or CORS preflights.
-        var package = path is "/api/packages" or "/api/packages/inspect";
+        var package = path is "/api/packages" or "/api/packages/inspect" or "/api/update/inspect";
         if (request.Headers["X-Wnginx"] != "1" || (!package && !request.HasJsonContentType()) ||
             (request.Headers.TryGetValue("Origin", out var origin) && origin != $"http://{request.Host}"))
         {
             response.StatusCode = 403;
             return;
         }
+        if (path is "/api/update/inspect" or "/api/update/apply") update.RequireDomain();
+        if (path == "/api/update/apply")
+        {
+            var input = await ReadAsync(request, AppJson.Default.UpdateRequest);
+            var lifetime = context.RequestServices.GetRequiredService<IHostApplicationLifetime>();
+            await update.ApplyAsync(input, services, context.Connection.RemoteIpAddress!, ct);
+            // After the helper commits, closing this browser must not cancel the update.
+            try
+            {
+                response.StatusCode = StatusCodes.Status202Accepted;
+                await response.WriteAsJsonAsync(new UpdateAccepted(input.Id), AppJson.Default.UpdateAccepted, null, CancellationToken.None);
+                await response.CompleteAsync();
+            }
+            finally { lifetime.StopApplication(); }
+            return;
+        }
+        using var write = update.TryWrite() ?? throw new InvalidOperationException("正在升级，请稍后再试。");
         if (package)
         {
-            await PackageAsync(context, path == "/api/packages/inspect");
+            await PackageAsync(context, path);
             return;
         }
         if (isAction && parts[4] == "text")
@@ -210,6 +251,9 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         }
         if (parts is ["", "api", "services", var serviceId, "api-keys", var keyId, "revoke"])
             services.RevokeApiKey(serviceId, keyId);
+        else if (isAction && parts[4] == "pause")
+            services.SetMaintenance(parts[3], await ReadAsync(request, AppJson.Default.RouteMaintenance));
+        else if (isAction && parts[4] == "resume") services.SetMaintenance(parts[3], null);
         else if (path == "/api/services") services.Save(await ReadAsync(request, AppJson.Default.ServiceConfig));
         else if (path is "/api/news/upload" or "/api/news/edit")
             news.Save(await ReadAsync(request, AppJson.Default.NewsPage), upload: path == "/api/news/upload");
@@ -228,7 +272,7 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
         await response.WriteAsync("""{"ok":true}""", ct);
     }
 
-    private async Task PackageAsync(HttpContext context, bool inspect)
+    private async Task PackageAsync(HttpContext context, string path)
     {
         var request = context.Request;
         var ct = context.RequestAborted;
@@ -246,10 +290,16 @@ internal sealed class ControlPanel(Settings settings, Services services, LoginTa
             throw new ArgumentException($"参数 {key} 需要填写 true 或 false。");
 
         using var stream = file.OpenReadStream();
+        if (path == "/api/update/inspect")
+        {
+            var inspection = update.Inspect(stream, file.Length, ct);
+            await context.Response.WriteAsJsonAsync(inspection, AppJson.Default.UpdateInspection, null, ct);
+            return;
+        }
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
         var archive = new SiteArchive(zip);
         var manifest = DeployManifest.Read(archive, settings, services.AvailablePort);
-        if (inspect)
+        if (path == "/api/packages/inspect")
         {
             var info = services.Inspect(archive, request.Query["kind"].ToString(), manifest);
             await context.Response.WriteAsJsonAsync(info, AppJson.Default.PackageSuggestion, null, ct);

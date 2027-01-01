@@ -5,9 +5,9 @@ function accountName(value) {
   return match ? match[1].trim() : "";
 }
 
-// The key and a fresh, single-use challenge come from the same gateway.
-async function encryptCredentials(userName, password) {
-  const response = await fetch("/_wnginx/auth/key", {
+// Each login or upgrade uses a fresh challenge from its own same-origin endpoint.
+async function encryptCredentials(userName, password, keyUrl = "/_wnginx/auth/key") {
+  const response = await fetch(keyUrl, {
     cache:"no-store", redirect:"error", signal:AbortSignal.timeout(15000)
   });
   const key = await response.json();

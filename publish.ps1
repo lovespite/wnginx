@@ -1,14 +1,32 @@
-# Build a Windows x64 native executable and package only the files used at runtime.
+# Build both native executables. A version override lets tests build the next release separately.
+param(
+    [ValidatePattern('^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$')]
+    [string]$Version,
+    [string]$ArchivePath
+)
 $ErrorActionPreference = 'Stop'
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Build on Windows x64.' }
+if (-not $ArchivePath) {
+    $name = if ($Version) { "Wnginx-$Version-win-x64.zip" } else { 'Wnginx-win-x64.zip' }
+    $ArchivePath = Join-Path $PSScriptRoot "artifacts\$name"
+}
+$ArchivePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArchivePath)
 $previousOs = $env:OS
 try {
     # Some GUI launchers omit OS from their inherited environment.
     if (-not $env:OS) { $env:OS = 'Windows_NT' }
     $output = Join-Path $PSScriptRoot 'artifacts\win-x64'
     $project = Join-Path $PSScriptRoot 'Wnginx.csproj'
-    dotnet publish $project -c Release -r win-x64 -o $output
+    $properties = @()
+    if ($Version) {
+        $output += "-$Version"
+        $properties += "-p:Version=$Version"
+    }
+    dotnet publish $project -c Release -r win-x64 -o $output @properties
     if ($LASTEXITCODE -ne 0) { throw 'Native publish failed.' }
+    # The installed updater has its own version and does not replace itself during an update.
+    dotnet publish (Join-Path $PSScriptRoot 'Updater\Wnginx.Updater.csproj') -c Release -r win-x64 -o $output
+    if ($LASTEXITCODE -ne 0) { throw 'Updater publish failed.' }
     # Package only the project's UI files, never unrelated files left in a previous publish.
     $manifest = dotnet msbuild $project -property:Configuration=Release -getItem:WebAsset
     if ($LASTEXITCODE -ne 0) { throw 'Could not list front-end files.' }
@@ -21,9 +39,9 @@ try {
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $assets = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'obj\project.assets.json') -Raw | ConvertFrom-Json
 $roots = $assets.packageFolders.PSObject.Properties.Name
-$archivePath = Join-Path $PSScriptRoot 'artifacts\Wnginx-win-x64.zip'
 $entries = [ordered]@{
     'Wnginx.exe' = Join-Path $output 'Wnginx.exe'
+    'Wnginx.Updater.exe' = Join-Path $output 'Wnginx.Updater.exe'
     'README.md' = Join-Path $PSScriptRoot 'README.md'
     'examples/site.cjs' = Join-Path $PSScriptRoot 'examples\site.cjs'
     'examples/wnginx.deploy.xml' = Join-Path $PSScriptRoot 'examples\wnginx.deploy.xml'
@@ -50,7 +68,25 @@ foreach ($package in @('Microsoft.NETCore.App.Runtime.win-x64','Microsoft.AspNet
 }
 # YARP 2.3.0 uses the .NET Foundation MIT license.
 $entries['notices/Yarp.ReverseProxy/LICENSE.txt'] = $entries['notices/Microsoft.NETCore.App.Runtime.win-x64/LICENSE.txt']
-$stream = [System.IO.File]::Create($archivePath)
+$info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($entries['Wnginx.exe'])
+$release = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+if ($Version -and $Version -ne $release) { throw "Expected Wnginx $Version, found $release." }
+# The manifest checks completeness and integrity. It is not a publisher signature.
+$hashes = [ordered]@{}
+foreach ($item in $entries.GetEnumerator()) {
+    $hashes[$item.Key] = (Get-FileHash -LiteralPath $item.Value -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+$update = [ordered]@{
+    product = 'Wnginx'
+    version = $release
+    platform = 'win-x64'
+    protocol = 1
+    files = $hashes
+}
+$entries['wnginx.update.json'] = Join-Path $output 'wnginx.update.json'
+[System.IO.File]::WriteAllText($entries['wnginx.update.json'], ($update | ConvertTo-Json -Depth 4), [System.Text.UTF8Encoding]::new($false))
+[void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($ArchivePath))
+$stream = [System.IO.File]::Create($ArchivePath)
 try {
     $zip = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -59,4 +95,4 @@ try {
         }
     } finally { $zip.Dispose() }
 } finally { $stream.Dispose() }
-Get-Item -LiteralPath $archivePath | Select-Object FullName, Length
+Get-Item -LiteralPath $ArchivePath | Select-Object FullName, Length

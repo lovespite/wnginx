@@ -22,6 +22,7 @@ from package_checks import check_packages
 from dashboard_checks import check_dashboard, PNG_URL
 from identity_checks import check_identity, check_unconfigured_login
 from api_key_checks import check_api_keys
+from maintenance_checks import check_maintenance
 from news_checks import check_news, read_news
 from web_checks import stage_install, check_web_assets
 
@@ -285,16 +286,28 @@ def suite(folder: Path, upstream: int):
 
     check_identity(folder, run, stop, admin, request, upstream)
     check_api_keys(Path(cli[-1]), run, stop, admin, request, upstream, call, panel, auth)
+    check_maintenance(run, stop, admin, request, upstream)
 
     # A second loopback address exercises the wildcard listener without sending credentials off-machine.
     other = "127.0.0.2"
-    for value in ("1", "TrUe"):
-        process, _ = run(remote_admin=value)
+    # An unset domain and a machine-local login domain both disable LDAP-only upgrades.
+    machine = os.environ.get("COMPUTERNAME") or socket.gethostname().split(".")[0][:15]
+    for value, domain in (("1", None), ("TrUe", machine)):
+        process, _ = run(remote_admin=value, ldap_domain=domain)
         try:
             assert read_news(request) == []
             assert call(panel, "GET", "/", host=other)[0] == 401
             status, _, body = call(panel, "GET", "/api/state", auth, host=other)
             assert status == 200 and json.loads(body)["allowRemoteAdmin"] is True
+            assert call(panel, "GET", "/api/update", host=other)[0] == 401
+            status, _, raw = call(panel, "GET", "/api/update", auth, host=other)
+            assert status == 200 and json.loads(raw)["available"] is False
+            assert call(panel, "GET", "/api/update/key?id=" + "a" * 32, auth, host=other)[0] == 503
+            if domain:
+                assert request("GET", "/_wnginx/auth/key")[0] == 200
+            for path in ("/api/update/inspect", "/api/update/apply"):
+                assert call(panel, "POST", path, auth, b"{}", host=other)[0] == 503
+                assert call(panel, "POST", path, {**auth, "X-Wnginx": ""}, b"{}", host=other)[0] == 403
             assert admin("GET", "/api/state")["listen"] == f"http://{LOCAL}:{public}"
             for host in (f"invalid.local:{panel}", f"192.0.2.1:{panel}", f"{other}:{public}"):
                 assert call(panel, "GET", "/", {**auth, "Host": host}, host=other)[0] == 403
@@ -317,7 +330,7 @@ def suite(folder: Path, upstream: int):
         with socket.socket() as probe:
             probe.settimeout(1)
             assert probe.connect_ex((other, panel)) != 0, "remote listener remained open after restart"
-        print("PASS opt-in remote admin, authentication, host/origin checks and local-only restart")
+        print("PASS opt-in remote admin, authentication, disabled updates without a domain and local-only restart")
         assert len(admin("GET", "/api/state")["services"]) == 3
         assert json.loads(request("GET", "/_wnginx/apps.json")[2]) == saved_cards
         assert json.loads(request("GET", "/_wnginx/notice.json")[2]) == saved_notice

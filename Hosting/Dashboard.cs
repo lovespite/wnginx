@@ -1,12 +1,14 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Wnginx;
 
 // Public projection only. Never serialize the control panel view or a service config here.
 internal sealed record AppCard(string Title, string Description, string[] Tags, string Icon, string Illustration,
-    string Href, string Mode, string Symbol, string ClickUrl, long Clicks, long Visits, long Heat, bool RequireIdentity);
+    string Href, string Mode, string Symbol, string ClickUrl, long Clicks, long Visits, long Heat, bool RequireIdentity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Paused);
 
 internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeStore notices, News news, DashboardAuth auth)
 {
@@ -44,16 +46,16 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
         "node" => "summit", "bun" => "orbit", "python" => "wave", "exe" => "grid", "static" => "forest", _ => "dunes"
     };
 
-    private AppCard ToCard(ServiceConfig c)
+    private AppCard ToCard(ServiceConfig c, bool paused)
     {
         var href = c.Prefix != "/" && (c.Redirect || c.Kind == "static" || c.RedirectSlash)
             ? c.Prefix + "/" : c.Prefix;
         var totals = traffic.Read(c.Id);
-        return new(string.IsNullOrWhiteSpace(c.CardTitle) ? c.Name : c.CardTitle.Trim(),
+        return new(c.DisplayTitle,
             c.CardDescription.Trim(), c.Tags, c.CardIcon.Trim(),
             IsPreset(c.CardIllustration) ? $"{Base}/art/{c.CardIllustration}.svg" : c.CardIllustration,
             href, c.RouteMode, DefaultSymbol(c.Kind), $"{Base}/click/{c.Id}",
-            totals.Clicks, totals.Visits, totals.Heat, c.RequireIdentity);
+            totals.Clicks, totals.Visits, totals.Heat, c.RequireIdentity, paused);
     }
 
     private AppCard[] List(IPAddress local)
@@ -69,8 +71,13 @@ internal sealed class Dashboard(Services services, TrafficStore traffic, NoticeS
                    listeners.Contains(new IPEndPoint(IPAddress.Any, c.Port)) ||
                    listeners.Contains(new IPEndPoint(IPAddress.IPv6Any, c.Port));
         }
-        return services.Routes.Where(m => services.Running(m) && Available(m.Config))
-            .Select(m => ToCard(m.Config))
+        // The gateway can still serve the notice while a backend listener or
+        // static homepage is temporarily unavailable during maintenance.
+        var now = DateTimeOffset.UtcNow;
+        return services.Routes.Where(services.Running)
+            .Select(m => (m.Config, Paused: m.Config.Maintenance?.IsActive(now) == true))
+            .Where(item => item.Paused || Available(item.Config))
+            .Select(item => ToCard(item.Config, item.Paused))
             .OrderByDescending(c => c.Heat).ThenByDescending(c => c.Visits)
             .ThenByDescending(c => c.Clicks).ThenBy(c => c.Href, StringComparer.OrdinalIgnoreCase).ToArray();
     }

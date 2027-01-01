@@ -29,17 +29,17 @@ internal sealed class LoginEncryption : IDisposable
             "", _rsa.KeySize / 8 - 2 * SHA256.HashSizeInBytes - 2);
     }
 
-    public LoginKey Issue()
+    public LoginKey Issue(string scope)
     {
         var challenge = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
-        _challenges.Set(challenge, true, new MemoryCacheEntryOptions
+        _challenges.Set(challenge, scope, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2), Size = 1
         });
         return _key with { Challenge = challenge };
     }
 
-    public LoginCredentials? Decrypt(string? encrypted)
+    public LoginCredentials? Decrypt(string? encrypted, string scope)
     {
         if (string.IsNullOrEmpty(encrypted)) return null;
         var ciphertext = Convert.FromBase64String(encrypted);
@@ -50,7 +50,8 @@ internal sealed class LoginEncryption : IDisposable
             try
             {
                 var credentials = JsonSerializer.Deserialize(clear, AppJson.Default.LoginCredentials);
-                if (credentials?.Challenge is not { } challenge || !_challenges.TryGetValue(challenge, out _))
+                if (credentials?.Challenge is not { } challenge ||
+                    !_challenges.TryGetValue<string>(challenge, out var expected) || expected != scope)
                     return null;
                 _challenges.Remove(challenge);
                 return credentials;

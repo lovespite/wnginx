@@ -22,6 +22,7 @@ async function api(path, body, signal) {
   if (!response.ok) {
     const error = new Error((data?.error || "请求失败，HTTP " + response.status) +
       (data?.source ? "（来源：" + data.source + "）" : ""));
+    error.status = response.status;
     error.saved = data?.saved === true;
     throw error;
   }
@@ -103,7 +104,7 @@ function renderTagSummary(container, tags, query = "") {
 }
 
 function serviceRow(service, query) {
-  const { config: c, state: status, pid, exitCode } = service;
+  const { config: c, state: status, pid, exitCode, maintenanceStatus } = service;
   const live = running(service);
   const row = element("tr");
   const name = element("div", "name");
@@ -140,7 +141,20 @@ function serviceRow(service, query) {
     link.append(prefix, icon("open"));
     route.append(link, button("copy", "复制访问地址", () => copy(url), "small"));
   } else route.append(prefix);
-  row.insertCell().append(route);
+  const routeCell = row.insertCell();
+  routeCell.append(route);
+  const path = "services/" + encodeURIComponent(c.id) + "/";
+  const scheduled = maintenanceStatus === "scheduled";
+  const maintenance = maintenanceStatus && c.maintenance;
+  const pauseAction = !maintenance ? "暂停路由" : scheduled ? "取消预约" : "恢复路由";
+  const managePause = () => openPause(c, path, maintenance, pauseAction);
+  if (maintenance) {
+    const details = element("button", "route-maintenance " + maintenanceStatus, scheduled ? "已预约维护" : "路由已暂停");
+    details.title = panelDate.format(new Date(maintenance.start)) + " 至 " + panelDate.format(new Date(maintenance.end)) +
+      "\n" + maintenance.reason + "\n点击查看或修改维护安排";
+    details.onclick = managePause;
+    routeCell.append(details);
+  }
 
   const target = c.kind === "static" ? c.entry : (direct ? "网关 IP:" : "127.0.0.1:") + c.port;
   const address = element("code", "truncate", target);
@@ -151,13 +165,13 @@ function serviceRow(service, query) {
   row.insertCell().append(stats(service));
 
   const controls = element("div", "controls flex");
-  const path = "services/" + encodeURIComponent(c.id) + "/";
   const toggle = live ? "stop" : "start";
   const caption = managed(c.kind) ? (live ? "停止" : "启动") : (live ? "停用" : "启用");
   controls.append(button(toggle, caption, () => mutate(path + toggle, {}, "已" + caption + " " + c.name), toggle));
   if (managed(c.kind)) {
     controls.append(button("refresh", "重启", () => mutate(path + "restart", {}, "已重启 " + c.name)));
   }
+  controls.append(button(!maintenance ? "pause" : scheduled ? "unschedule" : "resume", pauseAction, managePause, "pause"));
   if (service.packageRoot) controls.append(button("folder", "浏览网站文件", () => openSiteFiles(c)));
   controls.append(
     button("key", "管理 API Key", () => openApiKeys(c)),
@@ -248,7 +262,7 @@ async function mutate(path, body, feedback, dialog) {
       clearFilter();
     }
     if (dialog?.open) {
-      const id = dialog === $("editor") ? "form-error" : "confirm-error";
+      const id = dialog === $("editor") ? "form-error" : dialog.querySelector('[role="alert"]').id;
       message(id, error.message);
       $(id).scrollIntoView({ block: "center" });
     } else message("operation-error", error.message);
@@ -932,6 +946,7 @@ $("copy-listen").onclick = () => copy(routeUrl("/"));
 $("refresh").onclick = () => {
   message("operation-error");
   refresh(true);
+  loadUpdate();
 };
 $("reset").onclick = clearFilter;
 $("search").oninput = render;
@@ -950,6 +965,155 @@ $("task").onclick = () => {
       : "将移除当前用户的 Wnginx 计划任务。正在运行的服务不受影响。",
     enabled ? "启用" : "关闭", () => mutate("login-task", { enabled }, enabled ? "已启用登录启动" : "已关闭登录启动", $("confirm")));
 };
+
+const updateDialog = $("update-dialog");
+const updateFile = $("update-file");
+const updateUser = $("update-user"), updatePassword = $("update-password");
+let updateInspection;
+
+async function loadUpdate() {
+  $("upload-update").disabled = true;
+  try {
+    const { version, available, reason, last } = await api("update");
+    $("update-version").textContent = "v" + version;
+    $("update-help").textContent = reason || "请上传可信来源的 Windows x64 发布包（ZIP），升级前需验证 LDAP 账号。";
+    $("update-result").classList.toggle("warning", ["failed", "rolledBack"].includes(last?.state));
+    message("update-result", last?.message);
+    const when = Date.parse(last?.time);
+    message("update-operator", [last?.operator && "操作人 " + last.operator, last?.clientIp,
+      Number.isFinite(when) && panelDate.format(when)].filter(Boolean).join(" · "));
+    if (last?.state === "pending") {
+      // A reload during the restart can recover the job from the server.
+      if (!busy && !document.querySelector("dialog[open]")) trackUpdate(last.id, false);
+      return;
+    }
+    $("upload-update").disabled = !available;
+  } catch {
+    $("update-help").textContent = "暂时无法检查升级程序，请刷新重试。";
+  }
+}
+
+$("upload-update").onclick = () => updateFile.click();
+updateDialog.onclose = () => {
+  updateUser.value = updatePassword.value = "";
+  updateInspection?.abort();
+  updateInspection = null;
+  $("update-apply").onclick = null;
+};
+updateFile.onchange = async () => {
+  const file = updateFile.files[0];
+  updateFile.value = "";
+  if (!file) return;
+  const request = updateInspection = new AbortController();
+  $("update-name").textContent = file.name;
+  $("update-size").textContent = (file.size / 1048576).toFixed(2) + " MiB";
+  $("update-package").hidden = $("update-warning").hidden = $("update-apply").hidden = false;
+  $("update-auth").hidden = true;
+  $("update-apply").disabled = true;
+  $("update-cancel").textContent = "取消";
+  message("update-versions");
+  message("update-error");
+  message("update-status", "正在上传并校验升级包…");
+  $("update-progress").hidden = false;
+  updateDialog.showModal();
+  try {
+    if (!/\.zip$/i.test(file.name) || file.size > zipMax)
+      throw new Error("请选择不超过 50 MiB 的 .zip 文件。");
+    const body = new FormData();
+    body.append("file", file);
+    const { id, version, size } = await api("update/inspect", body, request.signal);
+    if (request.signal.aborted) return;
+    if (!id || !version || size !== file.size) throw new Error("升级包信息不完整，请重新上传。");
+    message("update-versions", "当前版本 " + $("update-version").textContent + "  →  目标版本 v" + version);
+    message("update-status", "升级包已通过预检。");
+    $("update-auth").hidden = false;
+    $("update-apply").onclick = () => verifyUpdate(id);
+    $("update-apply").disabled = false;
+    updateUser.focus();
+  } catch (error) {
+    if (request.signal.aborted) return;
+    message("update-status");
+    message("update-error", error.message);
+  } finally {
+    if (!request.signal.aborted) $("update-progress").hidden = true;
+  }
+};
+
+async function verifyUpdate(id) {
+  if (busy || !updateUser.reportValidity() || !updatePassword.reportValidity()) return;
+  const name = accountName(updateUser.value);
+  if (!name) {
+    message("update-error", "请输入有效的 LDAP 账号。");
+    updatePassword.value = "";
+    return updateUser.focus();
+  }
+  busy = $("update-cancel").disabled = $("update-apply").disabled = true;
+  $("update-auth").hidden = true;
+  $("update-progress").hidden = false;
+  message("update-error");
+  message("update-status", "正在验证 LDAP 账号…");
+  try {
+    // Never reuse a challenge or retain credentials for a retry.
+    const sealing = encryptCredentials(name, updatePassword.value, "/api/update/key?id=" + encodeURIComponent(id));
+    updateUser.value = updatePassword.value = "";
+    const { encrypted } = await sealing;
+    try {
+      await api("update/apply", { id, encrypted }, AbortSignal.timeout(60000));
+    } catch (error) {
+      // A disconnect after submitting may mean the updater already took over.
+      if (error.status) throw error;
+    }
+  } catch (error) {
+    $("update-progress").hidden = true;
+    $("update-auth").hidden = false;
+    message("update-status");
+    message("update-error", error.loginError || (error.status ? error.message : "无法加密升级凭证，请检查连接后重试。"));
+    updateUser.focus();
+    return;
+  } finally {
+    updateUser.value = updatePassword.value = "";
+    busy = $("update-cancel").disabled = $("update-apply").disabled = false;
+  }
+  trackUpdate(id, true);
+}
+
+async function trackUpdate(id, showPackage) {
+  if (busy) return;
+  busy = true;
+  ++revision;
+  message("error");
+  message("update-error");
+  $("update-actions").hidden = $("update-warning").hidden = $("update-auth").hidden = true;
+  $("update-package").hidden = !showPackage;
+  $("update-progress").hidden = false;
+  if (!updateDialog.open) updateDialog.showModal();
+  try {
+    $("upload-update").disabled = true;
+    $("connection").textContent = "升级中";
+    $("connection").className = "";
+    message("update-status", "正在等待 Wnginx 重启并检查升级结果，完成后将自动刷新。");
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const result = await api("update", undefined, AbortSignal.timeout(3000)).catch(() => null);
+      if (result?.last?.id === id && ["succeeded", "rolledBack", "failed"].includes(result.last.state)) {
+        location.reload();
+        return;
+      }
+    }
+    throw new Error("等待超时，暂时无法确认升级结果。请稍后刷新管理面板，或在服务器上查看升级日志。");
+  } catch (error) {
+    busy = false;
+    $("update-progress").hidden = $("update-apply").hidden = true;
+    $("update-actions").hidden = false;
+    $("update-cancel").textContent = "关闭";
+    message("update-status");
+    message("update-error", error.message);
+    $("update-cancel").focus();
+    refresh();
+  }
+}
+
 $("config").oninput = event => {
   message("form-error");
   if (event.target !== tagInput) updateEditor();
@@ -1001,6 +1165,52 @@ $("config").onsubmit = event => {
   }
 };
 $("log-refresh").onclick = refreshLogs;
+
+// datetime-local takes a wall clock value. Convert in the browser's time zone,
+// including the applicable offset at each end of the maintenance window.
+function localMinute(date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function pauseTime(value, previous) {
+  // An API-created window may include seconds or a repeated hour when DST ends.
+  if (previous && localMinute(new Date(previous)) === value) return previous;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && localMinute(date) === value ? date.toISOString() : null;
+}
+
+function openPause(config, path, maintenance, action) {
+  const dialog = $("pause-dialog"), start = $("pause-start"), end = $("pause-end");
+  const now = Date.now();
+  $("pause-title").textContent = config.name + (maintenance ? " · 维护安排" : " · 暂停路由");
+  $("pause-prefix").textContent = config.prefix;
+  start.value = localMinute(new Date(maintenance?.start ?? now));
+  end.value = localMinute(new Date(maintenance?.end ?? now + 3600000));
+  $("pause-reason").value = maintenance?.reason ?? "";
+  $("resume-route").hidden = !maintenance;
+  $("resume-route").textContent = action;
+  $("resume-route").onclick = () => mutate(path + "resume", {}, "已" + action + " · " + config.name, dialog);
+
+  function updatePause() {
+    message("pause-error");
+    $("pause-submit").textContent = maintenance ? "保存更改" : new Date(start.value) > Date.now() ? "预约暂停" : "确认暂停";
+  }
+  updatePause();
+  $("pause-form").oninput = updatePause;
+  $("pause-form").onsubmit = event => {
+    event.preventDefault();
+    const from = pauseTime(start.value, maintenance?.start), until = pauseTime(end.value, maintenance?.end);
+    const reason = $("pause-reason").value.trim();
+    if (!from || !until) return message("pause-error", "请填写当前时区内有效的开始和结束时间。");
+    if (Date.parse(until) <= Date.parse(from)) return message("pause-error", "结束时间必须晚于开始时间。");
+    if (Date.parse(until) <= Date.now()) return message("pause-error", "结束时间必须晚于当前时间。");
+    if (!reason) return message("pause-error", "请填写维护原因。");
+    const body = { start: from, end: until, reason };
+    const feedback = maintenance ? "已更新维护安排" : Date.parse(from) > Date.now() ? "已预约维护" : "已暂停路由";
+    mutate(path + "pause", body, feedback + " · " + config.name, dialog);
+  };
+  dialog.showModal();
+}
 
 const keyManager = $("key-manager"), keyIssued = $("key-issued");
 const panelDate = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
@@ -1640,6 +1850,7 @@ $("preview-body").onclick = event => {
 };
 
 refresh();
+loadUpdate();
 setInterval(() => {
   if (!document.hidden && !busy && !document.querySelector("dialog[open]")) refresh();
 }, 5000);

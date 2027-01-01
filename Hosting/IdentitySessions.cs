@@ -73,7 +73,7 @@ internal sealed class IdentitySessions(string directory, int port, string domain
             Files.RejectLink(_folder);
             Files.RejectLink(file);
             var userName = File.ReadAllText(file);
-            if (DashboardAuth.AccountName(userName) != userName) return null;
+            if (DomainLogin.AccountName(userName) != userName) return null;
             Start(context, token, new(userName, file));
             return userName;
         }

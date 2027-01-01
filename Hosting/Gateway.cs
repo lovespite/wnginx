@@ -76,6 +76,22 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
                 response.StatusCode = 403;
                 return;
             }
+            // Check the winning route before any login, slash or direct-port redirect.
+            // Evaluate on each request so both time boundaries work without a timer.
+            if (config.Maintenance is { } maintenance)
+            {
+                var now = DateTimeOffset.UtcNow;
+                if (maintenance.IsActive(now))
+                {
+                    // HEAD describes the same representation as GET. A form POST
+                    // can also be a browser navigation rather than an API call.
+                    var page = apiKey == null && (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)
+                        ? WantsPage(request, config.Prefix, navigation: true)
+                        : request.Headers["Sec-Fetch-Dest"] == "document");
+                    await MaintenancePage.ServeAsync(context, config.DisplayTitle, maintenance, now, page);
+                    return;
+                }
+            }
             if (!mount.Enabled || (config.Managed && processes.Status(config.Id).State != "running"))
             {
                 response.StatusCode = 503;
@@ -223,10 +239,12 @@ internal sealed class Gateway(Services services, ProcessManager processes, IHttp
 
     // Page views are distinct from raw request volume. Avoid inflating a visit with
     // favicon, API, script, prefetch or thumbnail requests from the same page.
-    private static bool IsPageView(HttpRequest request, string prefix, bool navigation = false)
+    private static bool IsPageView(HttpRequest request, string prefix, bool navigation = false) =>
+        HttpMethods.IsGet(request.Method) && WantsPage(request, prefix, navigation);
+
+    private static bool WantsPage(HttpRequest request, string prefix, bool navigation)
     {
-        if (!HttpMethods.IsGet(request.Method) ||
-            request.Headers["Sec-Purpose"].ToString().Contains("prefetch", StringComparison.OrdinalIgnoreCase) ||
+        if (request.Headers["Sec-Purpose"].ToString().Contains("prefetch", StringComparison.OrdinalIgnoreCase) ||
             request.Headers["Purpose"] == "prefetch") return false;
         if (request.Headers.TryGetValue("Sec-Fetch-Dest", out var destination))
             return destination == "document";

@@ -70,7 +70,7 @@
       <div id="tag-options"></div>
       <button id="more-tags" type="button" aria-controls="tag-options" aria-expanded="false" hidden>更多标签</button>
     </div>
-    <section id="cards" aria-label="可访问应用"></section>
+    <section id="cards" aria-label="应用列表"></section>
     <div class="empty" id="empty" role="status">
       <svg class="icon"><use href="#grid-icon"/></svg>
       <h2 id="empty-title">正在查找可用应用…</h2>
@@ -85,7 +85,7 @@
     <div id="news-links"></div>
   </section>
   <footer class="wrap">
-    <span>Wnginx · 前端 v1.3.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
+    <span>Wnginx · 前端 v1.4.0 · 后端 v{{backendVersion}} · ©Lovespite</span>
     <a href="/_wnginx/docs/developer-guide.html">Wnginx 应用开发手册📕</a>
     <span>Powered by <a href="mailto:{{supportEmail}}" title="联系技术支持">{{supportEmail}}</a></span>
   </footer>
@@ -128,7 +128,10 @@
       <div class="content">
         <div class="avatar" aria-hidden="true"></div>
         <svg class="icon arrow" aria-hidden="true"><use href="#open-icon"/></svg>
-        <div class="copy"><h2></h2><p></p><div class="card-tags"></div></div>
+        <div class="copy">
+          <h2></h2><small class="maintenance">维护中</small>
+          <p></p><div class="card-tags"></div>
+        </div>
         <div class="meta">
           <code></code><span class="direct" hidden>端口直达</span>
           <div class="stats">

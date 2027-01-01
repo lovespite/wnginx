@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Wnginx 应用与服务开发手册，含子路径代理、静态 SPA、身份传递、认证边界、框架配置及可运行的前后端示例。">
-<title>应用与服务开发手册 · Wnginx 1.7.0</title>
+<title>应用与服务开发手册 · Wnginx 1.8.0</title>
 <style nonce="{{nonce}}">
 :root {
   --ink: #162f31;
@@ -195,7 +195,7 @@ dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var
         <circle cx="29" cy="11" r="2.1" fill="#a6f5c5"/>
       </svg>Wnginx
     </a>
-    <span class="version">v1.7.0</span>
+    <span class="version">v1.8.0</span>
     <div class="buttons">
       <button class="find" id="find" type="button" aria-label="搜索手册" aria-keyshortcuts="Control+k Meta+k" hidden>
         <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -247,7 +247,7 @@ dialog input { background: var(--mist); padding: 7px 12px; border: 1px solid var
 
   <section id="start">
     <h2><small>01</small>选择部署方式</h2>
-    <p>本手册按 Wnginx 1.7.0 的实现说明。网站入口默认监听 <code>0.0.0.0:8080</code>，本机浏览器用 <code>http://127.0.0.1:8080</code>。管理面板默认在 <code>http://127.0.0.1:9080/</code>，两者的认证相互独立。下文省略公开 URL 中相同的协议、主机和端口。</p>
+    <p>本手册按 Wnginx 1.8.0 的实现说明。网站入口默认监听 <code>0.0.0.0:8080</code>，本机浏览器用 <code>http://127.0.0.1:8080</code>。管理面板默认在 <code>http://127.0.0.1:9080/</code>，两者的认证相互独立。下文省略公开 URL 中相同的协议、主机和端口。</p>
     <div class="table">
       <table class="wide">
         <thead><tr><th>应用现状</th><th>面板选择</th><th>应用要做的事</th></tr></thead>
@@ -414,9 +414,13 @@ http.createServer((req, res) =&gt; {
       <li><strong>先检查原始路径。</strong> 路径必须以 <code>/</code> 开始。双斜杠、反斜杠、完整的 <code>.</code> 或 <code>..</code> 段（含混合编码）、不完整或非法的百分号转义、编码分隔符 <code>%2F</code> / <code>%5C</code>、<code>%00</code>、已解码路径中的控制字符及请求目标中的原始 <code>#</code> 都会被拒绝，通常返回 400。此处的分隔符限制针对路径，查询值可含 <code>%2F</code>。正常 URL 片段由浏览器保留。</li>
       <li><strong>检查应用密钥和保留路径。</strong> 如携带 Wnginx API Key，先核对密钥是否有效。密钥不能访问应用中心。<code>/_wnginx</code> 及其子树保留。新服务不能占用 <code>/</code>。旧版已保存的根挂载启用时仍可处理根请求，应用中心固定入口为 <code>/_wnginx/</code>。</li>
       <li><strong>按最长的完整前缀选择唯一挂载。</strong> 配置总长度含开头斜杠不超过 256，每段必须匹配 <code>[A-Za-z0-9_-]+</code>，不得有空段、点、通配符、查询串或末尾斜杠。前缀区分大小写且不得重复。匹配使用服务器已解码的路径，不按 Host、Referer、方法或查询参数分流。</li>
-      <li><strong>检查授权范围和服务状态。</strong> 若使用 API Key，先核对服务和路径是否在授权范围内。命中已停用的挂载，或受管进程未运行，返回 503。若没有匹配也没有旧根路由兜底，返回 404。已选中子挂载后，停用、认证失败、文件不存在、后端错误均不会重试父挂载。</li>
+      <li><strong>检查授权范围和服务状态。</strong> 若使用 API Key，先核对服务和路径是否在授权范围内。命中<a href="#maintenance">维护时段</a>、挂载已停用或受管进程未运行时返回 503。若没有匹配也没有旧根路由兜底，返回 404。已选中子挂载后，暂停、停用、认证失败、文件不存在、后端错误均不会重试父挂载。</li>
       <li><strong>应用命中项的身份设置。</strong> 受保护服务在没有 API Key 时校验登录会话，再判断入口斜杠及身份参数跳转，最后才读文件、转发或发出端口跳转。父子挂载各自配置，停止子服务仍占用路径，删除后父服务可重新接管该路径。</li>
     </ol>
+    <h3 id="maintenance">暂停路由与 API 重试</h3>
+    <p>在面板点“暂停路由”并填写起止时间和原因。到达开始时间，网关会在登录、补斜杠和端口跳转之前拦截新请求。页面显示“应用维护中，暂停服务”、维护时段和原因。即使应用要求登录，访客也能看到原因，请勿填写敏感信息。到期自动恢复，也可在面板提前恢复。</p>
+    <p>假设分别挂载了 <code>/orders</code> 和 <code>/orders/api</code>。暂停后者，前端仍可加载，API 客户端将收到 <code>503 Service Unavailable</code>，响应头 <code>Retry-After</code> 给出剩余秒数，<code>Cache-Control: no-store</code> 禁止缓存。暂停不会停止后端进程、断开已有连接或限制直接访问后端端口。</p>
+    <p>客户端可发送 <code>Accept: application/json</code>。收到维护响应后，可用 <code>message</code> 和 <code>reason</code> 显示纯文本提示，按 <code>start</code> 和 <code>end</code> 展示当地时间。其他原因也可能产生 503，请先检查响应类型和字段。仅在可安全重试时按 <code>Retry-After</code> 重试。</p>
     <h3 id="strip">到底移除哪一段</h3>
     <p>以下各行独立，假设挂载都可用且认证已通过。动态代理目标固定为本机 <code>http://127.0.0.1:端口</code>。可以选择保留或移除<strong>完整命中前缀</strong>，没有任意正则替换或单独移除其中一段的选项。</p>
     <div class="table">
@@ -679,7 +683,7 @@ Base64  /reports/?q=a+b&amp;q=%23&amp;uid=YWxpY2U%3D</code></pre>
     </div>
     <p>建议使用专用连字符头名。校验保留名时忽略大小写，先将 <code>_</code> 视作 <code>-</code>。禁用 <code>Content-</code>、<code>Proxy-</code>、<code>Sec-</code>、<code>If-</code> 开头的名称，也禁用以下完整名称。另应避开框架可能重写、合并或丢弃的名称。</p>
     <figure>
-      <figcaption>1.7.0 · 保留的完整头名</figcaption>
+      <figcaption>1.8.0 · 保留的完整头名</figcaption>
       <pre><code>Host  Connection  Keep-Alive  Transfer-Encoding  TE  Trailer  Upgrade  Expect
 Authorization  Cookie  Set-Cookie  Origin  Referer  Forwarded  X-Real-IP
 Accept  Accept-Encoding  Accept-Language  User-Agent  Range  X-HTTP-Method-Override
@@ -1046,7 +1050,7 @@ curl.exe -i --path-as-is "$g/orders/a%2Fb"</code></pre>
           <tr><td>API 路径少了 <code>/api</code> 或多了一层</td><td>对照最长挂载、实际请求路径、<code>X-Forwarded-Prefix</code> 和框架路由表。不要让网关和框架各剥一次。见<a href="#strip">移除前缀示例</a>。</td></tr>
           <tr><td>已登录仍 401，或返回 302 HTML</td><td>确认是否切换了主机名、协议、端口或浏览器，Cookie 是否允许，是否重启或闲置超时。用<a href="#auth-api">会话接口</a>核实，再查业务自身认证及 Fetch 请求头。</td></tr>
           <tr><td>用户名乱码或后端 403</td><td>核对挂载是否受保护、传递方式、字段名和编码。中文优先选择标准 Base64 并按 UTF-8 解码。若是认证接口 403，检查 Host、Origin、JSON 类型及 X-Wnginx。</td></tr>
-          <tr><td>503 或 502</td><td>503 先查命中项是否停用、受管程序是否退出。认证接口另查登录域。502 常见于进程尚未监听、端口错、仅监听另一地址或协议不符。检查服务日志里的转发错误和后端标准错误。</td></tr>
+          <tr><td>503 或 502</td><td>503 先查命中项是否在<a href="#maintenance">维护时段</a>、已停用或受管程序已退出。认证接口另查登录域。502 常见于进程尚未监听、端口错、仅监听另一地址或协议不符。检查服务日志里的转发错误和后端标准错误。</td></tr>
           <tr><td>卡片消失或卡片点开 404</td><td>应用中心检查启用状态、进程和监听端口或静态根目录可用性，不验证应用入口的业务状态。仅实现子接口的 API 可另提供安全的根说明页。</td></tr>
           <tr><td>其他设备无法访问或跳到错误主机</td><td>确认网站监听地址、网卡、防火墙、后端发出的绝对地址和客户端实际解析的资源地址。端口直达还要从客户端验证目标端口，路径代理则只需让 Wnginx 访问本机上游。</td></tr>
         </tbody>
@@ -1060,14 +1064,14 @@ curl.exe -i --path-as-is "$g/orders/a%2Fb"</code></pre>
       <li>在隔离环境演练停用子服务、端口未就绪、ZIP 增量与全量更新和数据恢复。日志只保留排障必要信息。网关访问日志记录原始路径，不含查询串，应用和外层代理仍可能自行记录账号或凭据。</li>
     </ol>
     <h3 id="sources">实现与回归用例</h3>
-    <p>本文的网关规则对应 Wnginx 1.7.0。框架章节给出接入建议，升级框架或更换部署方式时应按所用版本复核。从应用中心打开时，源码链接指向 GitHub 主分支。离线打开时，源码链接需要完整仓库目录，单独保存本页仍可阅读正文和示例。</p>
+    <p>本文的网关规则对应 Wnginx 1.8.0。框架章节给出接入建议，升级框架或更换部署方式时应按所用版本复核。从应用中心打开时，源码链接指向 GitHub 主分支。离线打开时，源码链接需要完整仓库目录，单独保存本页仍可阅读正文和示例。</p>
     <ul>
       <li>配置与路由见 <a href="../Configuration.cs">Configuration.cs</a>、<a href="../Services.cs">Services.cs</a>、<a href="../Hosting/Gateway.cs">Gateway.cs</a>，集成用例见 <a href="../tests/smoke.py">smoke.py</a> 和 <a href="../tests/dashboard_checks.py">dashboard_checks.py</a>。</li>
       <li>静态站点、进程与更新见 <a href="../tests/static_checks.py">static_checks.py</a>、<a href="../tests/process_checks.py">process_checks.py</a>、<a href="../tests/package_checks.py">package_checks.py</a>。</li>
       <li>身份流程见 <a href="../Dashboard/dashboard.js">应用中心登录与回跳</a>、<a href="../Hosting/LoginEncryption.cs">LoginEncryption.cs</a>、<a href="../ServiceApiKeys.cs">ServiceApiKeys.cs</a>、<a href="../tests/identity_checks.py">identity_checks.py</a> 和 <a href="../tests/api_key_checks.py">api_key_checks.py</a>。仓库的身份集成用例使用临时身份记录，真实域控、网络策略和业务角色需要在目标环境另测。</li>
     </ul>
   </section>
-  <footer><span>Wnginx 1.7.0 · 应用与服务开发手册</span><a href="#top">返回页首 ↑</a></footer>
+  <footer><span>Wnginx 1.8.0 · 应用与服务开发手册</span><a href="#top">返回页首 ↑</a></footer>
 </main>
 </div>
 <dialog id="finder" aria-label="搜索手册">

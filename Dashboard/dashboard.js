@@ -302,11 +302,13 @@ function showCardTags(row, query) {
 function buildCard(item) {
   const card = byId("card").content.firstElementChild.cloneNode(true);
   const link = card.querySelector(".entry");
+  const needsLogin = item.requireIdentity && !item.paused;
   link.href = item.href;
-  card.querySelector(".lock").hidden = !item.requireIdentity;
+  card.querySelector(".lock").hidden = !needsLogin;
+  card.classList.toggle("paused", !!item.paused);
   link.onclick = link.onauxclick = async event => {
     if (event.type === "auxclick" && event.button !== 1) return;
-    if (!item.requireIdentity || userName) return trackClick(item);
+    if (!needsLogin || userName) return trackClick(item);
     event.preventDefault();
     await accountReady;
     if (!userName) return openLogin(item);
@@ -327,14 +329,14 @@ function buildCard(item) {
     counter.title = label + " " + value + " 次" + (name === "visits" ? "，近 7 天 " + item.heat + " 次" : "");
     counter.setAttribute("aria-label", counter.title);
   }
-  const label = item.title + (item.requireIdentity ? "（需要身份信息）" : "");
+  const label = item.title + (item.paused ? "（维护中，查看详情）" : needsLogin ? "（需要身份信息）" : "");
   link.title = [label, item.description, item.href].filter(Boolean).join("\n");
   link.setAttribute("aria-label", label);
   card.querySelector("h2").textContent = item.title;
   card.querySelector("p").textContent = item.description;
   addCardTags(card.querySelector(".card-tags"), item);
   card.querySelector("code").textContent = item.href;
-  card.querySelector(".direct").hidden = item.mode !== "redirect";
+  card.querySelector(".direct").hidden = item.mode !== "redirect" || item.paused;
   const banner = card.querySelector(".banner img");
   if (item.illustration.startsWith("/_wnginx/image/")) {
     banner.addEventListener("error", () => { banner.src = "/_wnginx/art/" + item.symbol + ".svg"; }, {once: true});
@@ -387,7 +389,7 @@ function renderCards() {
 function filter() {
   const query = search.value.trim().toLowerCase();
   const filtering = query || selectedTags.size;
-  let found = 0;
+  let found = 0, available = 0;
   apps.forEach((app, index) => {
     const matchesTag = !selectedTags.size || (app.tags.length
       ? app.tags.some(tag => selectedTags.has(tag.toLowerCase())) : selectedTags.has(""));
@@ -396,11 +398,12 @@ function filter() {
     cards.children[index].hidden = !visible;
     if (visible && app.tags.length > 3) showCardTags(cards.children[index].querySelector(".card-tags"), query);
     if (visible) found++;
+    if (visible && !app.paused) available++;
   });
   byId("empty").hidden = found > 0;
   byId("count").hidden = !ready;
-  byId("count").textContent = filtering ? found + " / " + apps.length : apps.length + " 个可用";
-  byId("count").classList.toggle("off", found === 0);
+  byId("count").textContent = filtering ? found + " / " + apps.length : available + " 个可用";
+  byId("count").classList.toggle("off", available === 0);
   if (!found && ready) {
     byId("empty-title").textContent = filtering ? "没有找到匹配的应用" : "暂无可用应用";
     byId("hint").textContent = filtering ? "试试其他关键词，或清除筛选条件。" : "应用启动后会自动显示在这里。";

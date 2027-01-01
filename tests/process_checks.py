@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 
+from maintenance_checks import maintenance_window
+
 
 PYTHON_SITE = """
 import json, os, sys, time
@@ -125,6 +127,13 @@ def check_processes(workdir: Path, admin, request):
                 assert any(card["title"] == "Site" and card["href"] == prefix + "/"
                            and card["tags"] == ["研发", kind] for card in cards)
                 if kind == "python":
+                    admin("POST", endpoint + "/pause", maintenance_window())
+                    assert request("GET", prefix, {"Accept": "text/html"})[0] == 503
+                    assert state()["state"] == "running"
+                    with urlopen(f"http://127.0.0.1:{config['port']}{path}", timeout=5) as upstream:
+                        assert json.load(upstream)["boot"] == initial
+                    admin("POST", endpoint + "/resume", {})
+                    assert ready() == initial, "Pausing and resuming must not restart the process"
                     direct = dict(config, routeMode="redirect", arguments=["arg with space", "--test"],
                                   environment={"SITE_TAG": "new=value"})
                     admin("POST", "/api/services", direct)

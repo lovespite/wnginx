@@ -23,6 +23,8 @@ internal sealed record ServiceConfig
     public bool AutoStart { get; init; } = true;
     public string Prefix { get; init; } = "";
     public string RouteMode { get; init; } = "path";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RouteMaintenance? Maintenance { get; init; }
     public string CardTitle { get; init; } = "";
     public string CardDescription { get; init; } = "";
     public string[] Tags
@@ -75,6 +77,7 @@ internal sealed record ServiceConfig
 
     [JsonIgnore] public bool Managed => Kind is "bun" or "node" or "python" or "exe";
     [JsonIgnore] public bool Redirect => RouteMode == "redirect";
+    [JsonIgnore] public string DisplayTitle => string.IsNullOrWhiteSpace(CardTitle) ? Name : CardTitle.Trim();
 
     public bool UsesImage(string url) => CardIcon == url || CardIllustration == url;
 
@@ -87,6 +90,7 @@ internal sealed record ServiceConfig
 
     public void ValidateOptions(Settings settings)
     {
+        Maintenance?.Validate();
         if (string.IsNullOrWhiteSpace(Name) || Name.Length > 100 || Name.Any(char.IsControl))
             throw new ArgumentException("请填写 1 到 100 个字符的服务名称。");
         if (!Managed && Kind is not ("static" or "proxy"))
@@ -173,8 +177,46 @@ internal sealed record Settings(string Address = "0.0.0.0", int Port = 8080, int
     }
 }
 
+internal sealed record RouteMaintenance(
+    [property: JsonRequired, JsonConverter(typeof(MaintenanceTimeConverter))] DateTimeOffset Start,
+    [property: JsonRequired, JsonConverter(typeof(MaintenanceTimeConverter))] DateTimeOffset End,
+    [property: JsonRequired] string Reason)
+{
+    public bool IsActive(DateTimeOffset now) => Start <= now && now < End;
+    public string? StatusAt(DateTimeOffset now) => IsActive(now) ? "paused" : now < Start ? "scheduled" : null;
+
+    public void Validate()
+    {
+        if (End <= Start) throw new ArgumentException("维护结束时间必须晚于开始时间。");
+        if (string.IsNullOrWhiteSpace(Reason) || Reason.Length > 500 ||
+            Reason.Any(c => char.IsControl(c) && c is not ('\r' or '\n')))
+            throw new ArgumentException("请填写 1 到 500 个字符的维护原因。");
+    }
+}
+
+// Remote administrators may be in another time zone. Never silently interpret a
+// browser's wall clock as the gateway's local time.
+internal sealed class MaintenanceTimeConverter : JsonConverter<DateTimeOffset>
+{
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && reader.TryGetDateTimeOffset(out var value) &&
+            reader.GetString() is { Length: > 10 } text &&
+            (text.EndsWith('Z') || text.AsSpan(10).ContainsAny('+', '-')))
+            return value;
+        throw new JsonException("维护时间请使用带时区的 ISO 8601 格式。");
+    }
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value);
+}
+
 internal sealed record ServiceView(ServiceConfig Config, string State, int? Pid, int? ExitCode,
-    long Clicks, long Visits, long Heat, string PackageRoot);
+    long Clicks, long Visits, long Heat, string PackageRoot)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MaintenanceStatus => Config.Maintenance?.StatusAt(DateTimeOffset.UtcNow);
+}
 internal sealed record PanelState(string Listen, bool AllowRemoteAdmin, bool LoginTask, ServiceView[] Services)
 {
     public IReadOnlyDictionary<string, string> Illustrations => Dashboard.Presets;
@@ -190,6 +232,8 @@ internal sealed class ApplyException(string message, Exception cause) : InvalidO
 [JsonSerializable(typeof(Settings))]
 [JsonSerializable(typeof(ServiceConfig[]))]
 [JsonSerializable(typeof(ServiceConfig))]
+[JsonSerializable(typeof(RouteMaintenance))]
+[JsonSerializable(typeof(MaintenanceNotice))]
 [JsonSerializable(typeof(ApiKeyRequest))]
 [JsonSerializable(typeof(ApiKeyInfo[]))]
 [JsonSerializable(typeof(IssuedApiKey))]
@@ -199,6 +243,10 @@ internal sealed class ApplyException(string message, Exception cause) : InvalidO
 [JsonSerializable(typeof(PackageDirectory))]
 [JsonSerializable(typeof(PackageText))]
 [JsonSerializable(typeof(PanelState))]
+[JsonSerializable(typeof(UpdateState))]
+[JsonSerializable(typeof(UpdateInspection))]
+[JsonSerializable(typeof(UpdateRequest))]
+[JsonSerializable(typeof(UpdateAccepted))]
 [JsonSerializable(typeof(AppCard[]))]
 [JsonSerializable(typeof(NewsLink[]))]
 [JsonSerializable(typeof(NewsListing))]
